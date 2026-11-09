@@ -2,7 +2,9 @@
 
 This CS329Z prototype studies selective outcome verification in stateful customer-service workflows. It runs the official [tau2-bench](https://github.com/sierra-research/tau2-bench) retail environment, user simulator, `LLMAgent`, and evaluator. A small controller intercepts completed tool calls, decides whether to read back state, and compares observed state with user-visible intent. The benchmark is pinned to commit `033bf082f48e4a3c6a1256208e93cf2ce9c3bb6f` (tau2 2.0.0). No upstream files are patched.
 
-**Status:** 5 development and 5 held-out retail tasks have been run under five policies at seed 42. The current single-seed held-out results do not show a reliability gain for risk verification. See `MIDWAY_HANDOFF.md` and the generated CSVs for exact findings and limitations.
+**Status:** 5 development and 5 held-out retail tasks have been run under five policies at seed 42. The held-out risk policy scored 2/5 with 14 readbacks, versus 3/5 with zero readbacks for no verification. Across three held-out seeds, risk and none each scored 10/15. These preliminary results do not show a reliability gain. The generated CSVs and the midway paper give the full findings and limitations.
+
+Private project repository: [RydhamGoyal/cs329z-selective-outcome-verification](https://github.com/RydhamGoyal/cs329z-selective-outcome-verification). Grant course staff access before submitting a private link; public visibility requires explicit owner approval.
 
 ## Setup
 
@@ -67,7 +69,11 @@ The controlled fault is explicitly excluded from natural task-success comparison
 
 The traces are JSON; per-run tables are `comparison.csv`, aggregate tables are `policy_summary.csv`, and the descriptive figure is `report/figures/policy_tradeoff.png`. Regenerate the figure with `python3 -m scripts.plot_results` in an environment with `matplotlib==3.8.4`.
 
-The three-page midway paper is `report/MIDWAY_REPORT.pdf`; its editable source is `MIDWAY_REPORT.md`. With Pandoc and a LaTeX engine installed, rebuild it with `pandoc MIDWAY_REPORT.md -o report/MIDWAY_REPORT.pdf --pdf-engine=pdflatex`.
+The three-page midway paper is `report/MIDWAY_REPORT.pdf`; its self-contained, Overleaf-ready source is `report/MIDWAY_REPORT.tex`. To rebuild locally with a LaTeX installation:
+
+```bash
+latexmk -pdf -interaction=nonstopmode -halt-on-error -outdir=report report/MIDWAY_REPORT.tex
+```
 
 ## Demo viewer
 
@@ -77,7 +83,7 @@ Install or run Streamlit separately from the tau2 environment (the viewer only r
 uv run --no-project --with streamlit==1.56.0 streamlit run app.py
 ```
 
-Select a benchmark collection, task, and policy. The viewer shows the dialogue, state-changing actions, four risk factors, checkpoint/readback evidence, correction events, official reward, token count, latency, and list-price model estimate. It labels injected fault traces separately. See `DEMO_GUIDE.md` for a recording walkthrough.
+Select a benchmark collection, task, and policy. The viewer shows the dialogue, state-changing actions, four risk factors, checkpoint/readback evidence, correction events, official reward, token count, latency, and list-price model estimate. It labels injected fault traces separately. For a short recording, compare held-out policies first, then select the controlled task-41 fault pair to show detection and local repair. State clearly that the injected fault is separate from natural benchmark results.
 
 ## Architecture and limits
 
@@ -85,4 +91,4 @@ Select a benchmark collection, task, and policy. The viewer shows the dialogue, 
 
 The current verifier has narrow rules for user-stated street addresses and cancellation. Item changes and implicit addresses are often `INCONCLUSIVE`. The uncertainty feature is static for successful tool responses, and weights are manually set rather than learned. No natural `FAIL` was detected in the seed-42 suites; observed success differences cannot be causally attributed to verification. OpenRouter/LiteLLM did not report actual USD charges, so cost fields use public list-price estimates. A Shepherd-inspired AI-supervisor baseline remains future work; this is not a Shepherd reproduction.
 
-See `RESEARCH_NOTES.md` for the validity analysis and `MIDWAY_HANDOFF.md` for exact executed commands and results.
+The comparison tables and run configurations are stored with the saved traces under `outputs/benchmark_final_dev`, `outputs/benchmark_heldout`, and `outputs/benchmark_repeats`.

@@ -1,0 +1,102 @@
+% Paste this entire file into main.tex in a new Overleaf project.
+% It is self-contained and matches the one-column ICLR-style layout of the proposal.
+% Compile with pdfLaTeX. No figures, bibliography files, or custom style files are needed.
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[letterpaper,left=1.5in,right=1.5in,top=0.70in,bottom=0.78in]{geometry}
+\usepackage{mathptmx}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,urlcolor=blue,linkcolor=black,
+  pdftitle={When Should an Agent Check Its Work? Midway Report},
+  pdfauthor={Rydham Goyal}}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.48em}
+\setlength{\textfloatsep}{0.7em}
+\titleformat{\section}{\normalfont\large\scshape}{\thesection}{1em}{}
+\titlespacing*{\section}{0pt}{1.0em}{0.38em}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{}{0pt}{}
+\titlespacing*{\subsection}{0pt}{0.65em}{0.15em}
+
+\begin{document}
+\thispagestyle{plain}
+\noindent\rule{\linewidth}{0.4pt}
+\vspace{1.25em}
+
+{\noindent\LARGE\scshape When Should an Agent Check Its Work?\\
+Selective Outcome Verification in\\
+Stateful Tool Workflows\par}
+\vspace{1.3em}
+{\noindent\textbf{Rydham Goyal}\\Stanford University, CS 329Z\par}
+
+\vspace{1.9em}
+\begin{center}\scshape Abstract\end{center}
+\begin{quote}\noindent\small
+Tool-using agents can receive successful API responses while leaving persistent state inconsistent with a user's request. We study a controller that checks selected intermediate writes using independent read-only evidence and offers one repair opportunity on a detected failure. We integrate it into the official \(\tau^2\)-bench retail runtime and compare five checkpoint policies. In a small held-out evaluation, risk-based checking used fewer readbacks than exhaustive checking but did not improve official task success. A separate injected storage fault demonstrates detection and local repair; it is not counted as a natural benchmark success.
+\end{quote}
+
+\section{Problem Statement}
+
+The research question is whether risk-based selective verification of intermediate state-changing tool actions improves end-to-end agent reliability while costing substantially less than exhaustive checking. An API success response shows that a call executed; it does not establish that the resulting state satisfies the customer's actual request or the retail policy. A check that only confirms the database matches the agent's arguments can even reinforce a mistaken interpretation. Our verifier therefore compares independently observed state with user-visible intent when that intent is sufficiently explicit. We study the reliability--cost tradeoff under a fixed acting agent, task environment, model configuration, and correction rule.
+
+\section{Methodology}
+
+\subsection{Environment and data.}
+We use the official \(\tau^2\)-bench retail domain \cite{tau2} at pinned source commit \texttt{033bf08}. Its half-duplex orchestrator runs the benchmark \texttt{LLMAgent} against a simulated customer and retail tools backed by persistent order and user records. Every trial creates a fresh environment and uses the unmodified \texttt{run\_simulation} entry point with \texttt{EvaluationType.ALL}. The official reward evaluates task success by replaying recorded actions and comparing resulting state with task reference state. Task gold and reward are isolated from the runtime controller and verifier.
+
+The development tasks are retail train IDs 34, 22, 72, 41, and 87; held-out tasks are retail test IDs 17, 42, 71, 97, and 102. Each has a reference state change and empty natural-language assertions. This avoids a separate default language judge that was not configured for the course OpenRouter endpoint while keeping official database scoring unchanged. The convenience subset is small and not representative of all retail tasks. Both the actor and user simulator use \texttt{openrouter/openai/gpt-4.1-mini}, temperature zero, a 40-step limit, and a 180-second timeout. We pair seeds across policies, but model completions and trajectories can still diverge.
+
+\subsection{Tool boundary, verification, and recovery.}
+Our controller subclasses the orchestrator at \texttt{\_execute\_tool\_calls}, immediately around tool execution and before the agent's next decision. The benchmark's explicit \texttt{tool\_mutates\_state} metadata distinguishes writes from reads. A selected write receives ordinary-tool pre/post readback. The verifier returns \texttt{PASS}, \texttt{FAIL}, or \texttt{INCONCLUSIVE}, plus evidence and a reason. For an explicitly stated address, it checks the persisted street against the latest user-stated street, not merely the agent's write arguments. Unsupported item variants and indirectly specified addresses are \texttt{INCONCLUSIVE}; \texttt{PASS} supports only the checked field.
+
+On \texttt{FAIL}, a reversible action receives one standardized repair opportunity. Later calls bundled in the same agent turn are rejected so they cannot run before the agent sees the failed check. Repeated failure or an irreversible operation stops or escalates. Verifier feedback enters the agent's system context while the original tool response stays intact, preserving the benchmark's strict replay semantics.
+
+\subsection{Checkpoint policies.}
+We implement none, final-only, exhaustive, random, and risk-based selection under a shared interface. Final-only checks happen after the workflow and cannot repair it. The deterministic risk score is a weighted mean of normalized impact, downstream dependence, irreversibility, and outcome uncertainty, with respective weights 0.35, 0.25, 0.20, and 0.20. Scores of at least 0.55 trigger a checkpoint. The first three features are manually mapped from tool semantics. Because selection currently precedes the response, uncertainty is fixed at 0.5; this makes the present score largely a tool-class policy, not a learned task-specific predictor. Random selection uses a task-specific seed and probability \(10/14=0.7143\), calibrated from the development risk run's checkpoint-to-write ratio. This matches budgets in expectation, and we report realized costs. We did not tune the risk threshold on held-out tasks.
+
+\section{Results}
+
+The primary metric is official binary task reward. We also record checkpoint and read-tool counts, verdicts, model tokens, estimated public-list-price model cost, and wall time. Every trial saves dialogue, tool calls and responses, risk features, readback evidence, and post-run evaluation in JSON. CSV summaries and a Streamlit viewer replay these genuine traces. The five-policy development and held-out suites each contain five tasks at seed 42.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Policy & Dev reward & Dev reads & Held-out reward & Held-out reads \\
+\midrule
+None       & 4/5 & 0  & 3/5 & 0  \\
+Final-only & 1/5 & 12 & 3/5 & 9  \\
+Exhaustive & 1/5 & 22 & 3/5 & 22 \\
+Random     & 1/5 & 20 & 3/5 & 14 \\
+Risk       & 4/5 & 20 & 2/5 & 14 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.25em}
+{\footnotesize Table 1: Official retail rewards and ordinary read-tool calls at seed 42.}
+\end{center}
+
+On held-out tasks, risk used 14 readbacks versus exhaustive's 22 (36\% fewer), but its reward was 2/5 rather than 3/5 for none. Risk and random each selected seven held-out checkpoints, so their realized readback budgets matched. Across both splits there were no natural verifier \texttt{FAIL} verdicts or repair events. Many checks were \texttt{INCONCLUSIVE}, particularly for item changes or implicit addresses. The observed reward differences therefore cannot be credited to successful detection or repair. We repeated risk and none on the held-out set at seeds 43 and 44. Across seeds 42--44, both succeeded on 10/15 task-seed pairs; risk won two pairs, none won two, and eleven tied. Risk incurred 60 readbacks and 22 inconclusive verdicts across those trials, versus zero readbacks for none. This is no demonstrated reliability advantage, with limited precision from a small selected task set.
+
+\subsection{Controlled fault and engineering validation.}
+An offline test with real retail tools persisted a wrong street; user-intent readback returned \texttt{FAIL}. In a separate model-backed task-41 trial, a fault wrapper persisted \texttt{999 Wrong Road} while returning apparent success. Risk checking detected the mismatch, rejected two bundled calls, and the agent restored the requested \texttt{445 Maple Drive}; no-check left the wrong street. The risk run still hit the 40-step limit, so this was local repair, not full task success. The official evaluator replays call arguments and cannot score this storage fault; we report final persisted state separately.
+
+The prototype has 31 passing automated tests, including wrong-state detection, user-intent mismatch, inconclusive outcomes, one-repair limit, batch rejection, environment reset, timeout handling, replay compatibility, and evaluation isolation. A structural validator found zero errors across 70 natural traces. An early parser falsely interpreted ``500 pieces'' as a street; we fixed it and reran affected development trials. An early random policy reused the same RNG prefix across tasks; task-specific seeding fixed that issue before reporting. These corrections and the narrow verifier coverage are documented with the run artifacts.
+
+\section{Assets}
+
+The \href{https://github.com/RydhamGoyal/cs329z-selective-outcome-verification}{private GitHub repository} contains the runnable implementation, pinned setup instructions, 70 natural JSON traces, comparison CSVs, controlled-fault traces, automated tests, and a Streamlit replay viewer. Course staff need repository access for the private link. The repository README gives exact installation and execution commands; the recorded walkthrough remains to be submitted separately. This report's editable \LaTeX{} source is included as \texttt{report/MIDWAY\_REPORT.tex}.
+
+\section{Timeline}
+
+\textbf{Next 1--2 weeks:} expand intent-grounded checks to item variants and implicit addresses, then test changes on development tasks. \textbf{Following weeks:} add context-sensitive risk features, investigate a clearly labeled Shepherd-inspired supervisor baseline \cite{shepherd}, and increase task and seed coverage within measured API cost. \textbf{Final week:} perform error analysis, record the demo, and write the final report. The present midpoint result remains a limited null finding, not evidence that selective verification improves reliability.
+
+\begin{thebibliography}{9}
+\bibitem{tau2} V. Barres, H. Dong, S. Ray, X. Si, and K. Narasimhan. \(\tau^2\)-Bench: Evaluating Conversational Agents in a Dual-Control Environment. \emph{arXiv:2506.07982}, 2025. \url{https://arxiv.org/abs/2506.07982}.
+\bibitem{shepherd} S. Yu, D. Chong, A. Nandi, D. Soylu, J. Sun, C. D. Manning, and W. Shi. Shepherd: Enabling Programmable Meta-Agents via Reversible Agentic Execution Traces. \emph{arXiv:2605.10913}, 2026. \url{https://arxiv.org/abs/2605.10913}.
+\end{thebibliography}
+
+\end{document}
