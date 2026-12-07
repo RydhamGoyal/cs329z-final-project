@@ -91,6 +91,37 @@ The traces are JSON; per-run tables are `comparison.csv`, aggregate tables are `
 
 The viewer reads saved JSON traces. It shows customer instructions, state-changing actions, risk features, readback evidence, verdicts, and official reward. The injected fault is excluded from natural benchmark success rates. To regenerate its data without serving the UI, run `python3 -m scripts.build_demo_data`.
 
+## Final controller and benchmark replay
+
+The final controller checks supported effects against intent grounded in the user's dialogue. It checks before a dependent write or a success claim and can disclose an irreversible mismatch. The separate Tier 1 runner preserves the midway experiment commands above.
+
+With the pinned τ² environment and import path from Setup, run one final-controller trial using the project OpenRouter key:
+
+```bash
+../tau2-bench/.venv/bin/python -m selective_verify.run_tier1 \
+  --task-id 34 --arm dependency --seed 42 --out outputs/final_task34.json
+```
+
+Replay a saved final trial in order without a model key. The command checks the saved calls, delivered dialogue, and final database state against a fresh execution of the ordinary benchmark tools.
+
+```bash
+../tau2-bench/.venv/bin/python -m selective_verify.run_tier1 \
+  --replay outputs/tier1/development_v2/34_42_native_dependency.json
+```
+
+The ToolSandbox timing adapter has a separate keyless replay. With the pinned ToolSandbox environment, run `python -m scripts.replay_toolsandbox_timing outputs/tier1/timing_v2/send_message_with_contact_content_cellular_off_dependency_42_fault`. This case includes the verification hold, setting repair, and successful send. Replay compares final settings and message content after removing native random IDs and timestamps.
+
+Rebuild the Tier 1 tables from saved traces. The optional `--figure` requires matplotlib. The offline census uses the baseline directory and records unsupported outcomes separately.
+
+```bash
+python3 -m scripts.census_tier1 outputs/tier1/heldout \
+  --saved-shadow outputs/tier1/census_shadow_first.json \
+  --out outputs/tier1/analysis/census.json
+python3 -m scripts.analyze_tier1 --baseline outputs/tier1/heldout \
+  --live outputs/tier1/heldout_v2 --timing outputs/tier1/timing_v2 \
+  --out outputs/tier1/analysis --figure planning/presentation/tier1_error_vs_cost.png
+```
+
 ## Architecture and limits
 
 `selective_verify/core.py` overrides tau2's synchronous `Orchestrator._execute_tool_calls` seam. Tau2's `tool_mutates_state` metadata classifies writes; readback uses ordinary retail read tools. The deterministic score uses impact, downstream dependence, irreversibility, and outcome uncertainty with weights `.35/.25/.20/.20`. A selected write gets pre/post readback, and the verifier returns `PASS`, `FAIL`, or `INCONCLUSIVE`. A `FAIL` gives the actor one correction opportunity. The verifier sees only user-visible dialogue and ordinary tool evidence, never task gold or reward. Final-only verification happens after task completion and cannot affect reward.

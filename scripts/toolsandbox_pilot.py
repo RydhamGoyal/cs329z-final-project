@@ -84,12 +84,16 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--model", default="openai/gpt-4.1-mini")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--timing-arm", choices=("hermes-reads", "dependency"))
+    parser.add_argument("--fault", action="store_true")
     args = parser.parse_args()
 
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
         parser.error("OPENROUTER_API_KEY must be set")
     scenario = resolve_scenarios([args.scenario], ToolBackend.DEFAULT)[args.scenario]
+    if args.fault and not args.timing_arm:
+        parser.error("--fault requires --timing-arm")
     args.out.mkdir(parents=True, exist_ok=False)
     start = time.perf_counter()
     with (args.out / "model_calls.jsonl").open("x") as records, OpenAI(
@@ -100,9 +104,22 @@ def main():
         max_retries=0,
     ) as client:
         recorder = RecordedOpenRouter(client, records, args.model, args.seed)
+        actor, environment, timing = PilotAgent(recorder), ExecutionEnvironment(), None
+        if args.timing_arm:
+            from scripts.toolsandbox_timing import SETTINGS, Timing, TimingAgentMixin, TimingEnvironment
+
+            if args.scenario not in SETTINGS:
+                parser.error("This scenario has no timing adapter")
+
+            class TimingAgent(TimingAgentMixin, PilotAgent):
+                pass
+
+            timing = Timing(args.timing_arm, args.scenario, args.fault)
+            actor, environment = TimingAgent(recorder), TimingEnvironment(timing)
+            actor.timing = timing
         result = scenario.play_and_evaluate(
-            roles={RoleType.USER: PilotUser(recorder), RoleType.AGENT: PilotAgent(recorder),
-                   RoleType.EXECUTION_ENVIRONMENT: ExecutionEnvironment()},
+            roles={RoleType.USER: PilotUser(recorder), RoleType.AGENT: actor,
+                   RoleType.EXECUTION_ENVIRONMENT: environment},
             output_directory=args.out,
             scenario_name=args.scenario,
         )
@@ -110,11 +127,14 @@ def main():
     evaluation = result.evaluation_result
     summary = {
         "benchmark_commit": BENCHMARK_COMMIT, "scenario": args.scenario,
-        "seed": args.seed, "policy": "none", "model": args.model,
+        "seed": args.seed, "policy": args.timing_arm or "none", "model": args.model,
         "similarity": float(evaluation.similarity), "turn_count": evaluation.turn_count,
         "prompt_tokens": recorder.prompt_tokens, "completion_tokens": recorder.completion_tokens,
         "elapsed_seconds": time.perf_counter() - start,
     }
+    if timing:
+        from dataclasses import asdict
+        summary["timing"] = asdict(timing)
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary))
 

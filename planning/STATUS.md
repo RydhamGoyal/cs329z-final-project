@@ -1,5 +1,26 @@
 # Project status
 
+## Tier 1 implementation and measurements
+
+- Checkpoint commit `655235f` includes the preceding pilot and demo sources. The MP4 and temporary Overleaf file remain untracked and are absent from the commit.
+- The success-claim guard compares current state with the user’s dialogue. The natural 5 p.m. reminder and partial-cancellation regressions passed. For an already executed cancellation, the guard says the entire order was canceled and directs the situation to support review without attempting a repair. The project suite passed **40 tests**.
+- Completed the census on all **62 no-oversight runs**. After checking the automated labels against the four flagged dialogue traces, the corrected census confirmed **7 wrong proposals in 92 writes**, **0 auditable false success claims among 45 claim opportunities**, and **66 writes with unknown origin**. In the fixed-trace attribution, shadow preflight flagged one of the seven wrong proposals. The other six produced no additional success-claim catches on those traces. The frozen live arms took different actions in some runs, and the separate live table counts verified intervention outcomes. [Census](../outputs/tier1/analysis/census.json)
+- Only four of 62 baseline runs had a later same-resource write before the next user-facing turn. The ToolSandbox supplement covers cellular messaging and turning on cellular service while low-battery mode is on, using 16 clean/fault-assigned runs across two seeds and two timing arms. The dependency arm paused four dependent attempts. One dependent call reached the tool with the wrong prerequisite under the turn-end arm. The fault triggered in four of four dependency runs and three of four turn-end runs. [Timing traces](../outputs/tier1/timing_v2/)
+- No-key ordered replay reproduced native and steered τ² traces with identical calls, terminal reward, delivered dialogue, and database hash. ToolSandbox reproduced the faulted send path, including the pause, repair, and successful send, using eight recorded responses. ToolSandbox validation compares semantic persisted fields and excludes native random message IDs and timestamps.
+- The slide materials open with the natural reminder failure and follow with the controlled storage fault and timing example. [Opening trace](presentation/REMINDER_OPENING.md) · [Architecture](presentation/ARCHITECTURE.md) · [Controlled comparison](presentation/CONTROLLED_TRACE.md)
+- Completed the frozen matrix of **372 native runs** across 31 test tasks, two seeds, and six arms. The frozen dependency arm scored **40/62**, compared with **35/62** for no oversight. The paired difference was +8.1 percentage points with a 95% task-cluster interval of −6.5 to +22.6 points. The interval does not establish superiority or preservation within the five-point margin. The frozen study exposed completion-verifier errors around full-order cancellations and mixed return and exchange scopes. Those rules were corrected after the run. [Measured comparison](presentation/TIER1_RESULTS.md)
+- Replayed all 372 native captures after tightening the verifier. The tool trajectory, dialogue, score, and final state were unchanged on **366** captures. Six exposed changes to the delivered dialogue. All six were rerun live with the corrected verifier and produced no claim interventions in those reruns. The corrective runs do not replace the frozen aggregate. [Replay audit](../outputs/tier1/analysis/post_audit_replay.json) · [Corrective runs](../outputs/tier1/corrected_validation/)
+
+| Tier | Recorded OpenRouter spend in this implementation pass |
+|---|---:|
+| Tier 1 frozen native comparison | $7.0793 |
+| Tier 1 development, controls, timing, shadow preflight, and corrective validation | $1.3581 |
+| **Tier 1 total** | **$8.4374** |
+| Tier 2 | $0.00 |
+| Tier 3 / GEPA | $0.00 |
+
+These subtotals sum costs from completed recordings. The second Tier 1 row includes earlier pilot revisions. Interrupted or failed calls without a completed recording are outside the measured total.
+
 ## Development pilot completed
 
 - **τ²-Bench retail** ran five no-oversight development tasks on `033bf082f48e4a3c6a1256208e93cf2ce9c3bb6f`, with `openai/gpt-4.1-mini` through OpenRouter. Official reward was 1 on two of five. All five saved traces passed strict environment replay. A separate native evaluator smoke test on task 3 returned one natural-language assertion check through `openrouter/openai/gpt-5.4-mini`, as expected. It ended with official reward 0. Actor and user model usage is recorded in the traces. The assertion judge charge is excluded from the current cost projection.
@@ -26,9 +47,9 @@ Run a small balanced live comparison before the full matrix. Use measured spend 
 | Check | Status |
 |---|---|
 | Provider and native scoring | Both baselines completed. The pinned ToolSandbox role uses the official scenario runner and changes only the provider selection and explicit sampling settings. [ToolSandbox pilot script](../scripts/toolsandbox_pilot.py) |
-| Request recording | ToolSandbox captured 21 request/response pairs across the actor and user simulator. Their canonical request hashes validate offline. τ² currently retains raw actor and user completions. Exact provider requests and the separate judge completion need transport-level capture for strict replay. |
-| No-key replay after steering | Pending. Future live acceptance runs must record the response to the actual steering message. Exact replay needs the same inputs, clocks, generated IDs and event order. Validate recorded paths from a fresh process before promising them to graders. |
-| Evaluation design | Tier 1 rule-based. Hold the GEPA additions until core runs finish. Freeze task manifest, thresholds, margins and evaluation arms before held-out execution. The census has one reviewer. |
-| Demo slides | [Outline drafted](presentation/OUTLINE.md). The chart, matched receipt excerpts, and measured failure example depend on Tier 1. |
-| Next implementation | Core controller and matched arms, a paired acceptance case through ordinary tools, then the measured Tier 1 pilot. Hermes host integration follows the core results. |
+| Request recording | Tier 1 records actor, simulator, oversight, and assertion-judge responses in run order. The ToolSandbox recorder retains request hashes and full responses. |
+| No-key replay after steering | Verified with recorded τ² steering and the ToolSandbox hold-and-repair example. The release self-test still needs one packaged command. |
+| Evaluation design | The rule-based Tier 1 matrix is frozen. The census has one reviewer, and the confirmed errors are a lower bound. GEPA remains a later comparison. |
+| Demo slides | [Outline](presentation/OUTLINE.md), [controlled comparison](presentation/CONTROLLED_TRACE.md), [result table](presentation/TIER1_RESULTS.md), and [chart](presentation/tier1_error_vs_cost.png) drafted from saved evidence. |
+| Next implementation | Package the verified replay examples and add the Hermes host integration. Run the remaining tier comparisons as separately labeled additions. |
 | Final submission checks | Pending fresh-clone install, live run with a supplied key, no-key replay, figure regeneration, and Hermes plugin installation. |
