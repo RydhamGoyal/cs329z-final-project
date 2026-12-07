@@ -1,0 +1,9 @@
+# Pilot handoff
+
+Milestone 1 is complete. Both pinned benchmarks returned native scores, and τ²’s separate natural-language assertion judge also ran. The first census found **four wrong proposals in nine writes** and **two false success claims** across eight development runs. One agent canceled a whole retail order after the user confirmed only selected items. Another stored 11 p.m. for a reminder requested at 5 p.m. Those traces show how an incorrectly proposed write can execute exactly as submitted.
+
+I accepted the tiered run order, event-based Shepherd cadence, and GEPA after the rule-based comparison. I moved **τ² retail to the first measured comparison** after checking task eligibility. τ² has 31 unused test tasks with a reference write. ToolSandbox’s first screen found 25 native read/write candidates before grouping related cases. Keep the ToolSandbox reminder for the presentation and the benchmark for transfer. The weaker-than-perfect native reminder score gives us a concrete failure to explain while building the controlled repair case.
+
+I agree with recorded no-key replay for the acceptance path. It can reproduce a steered branch only when the original recording captured the actor’s response to that exact steering message and the tool environment can replay the same observations. ToolSandbox’s pilot captured and verified hashes for 21 requests and responses. Steering replay and full τ² capture are still open, so the current traces are evidence from the live pilot.
+
+The [status and run estimates](STATUS.md) include the credential checks and per-tier projections. The [revised plan](PLAN.md) keeps the slide deliverables and fresh-clone release checks. The [census](../outputs/final_pilot/census.md) records what justified each stress-test category. The next implementation step is the rule-based controller and the matched Tier 1 arms.

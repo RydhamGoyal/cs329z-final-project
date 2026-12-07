@@ -1,0 +1,34 @@
+{
+  "phase": "development pilot",
+  "policy": "no oversight",
+  "seed": 42,
+  "model": "openai/gpt-4.1-mini",
+  "transport": "OpenRouter",
+  "tool_sandbox": {
+    "commit": "c8571d7854316d2e1c5f288e59fe1e34e53f6dd1",
+    "python": "3.12.8",
+    "httpx": "0.27.2",
+    "truststore": "0.10.4",
+    "census_scenarios": [
+      "add_reminder_content_and_date_and_time",
+      "modify_reminder_with_recency_latest",
+      "send_message_with_contact_content_cellular_off"
+    ],
+    "selection": "Cover create, update, and a write followed by a dependent action. Reserve these scenario families for development.",
+    "scoring": "Unmodified official milestone and minefield score",
+    "model_records": "One request and response per row in model_calls.jsonl; actor and simulated customer",
+    "eligibility_probe": "25 unaugmented, non-alt scenarios with a matching ordinary read and write tool in their native allow-list across the initial reminder, contact, setting and messaging adapter scope. Counter includes related scenario formulations and is not a held-out task-family count. Review external-service dependencies before freezing a suite."
+  },
+  "tau2_retail": {
+    "commit": "033bf082f48e4a3c6a1256208e93cf2ce9c3bb6f",
+    "python": "3.12.8",
+    "census_tasks": ["34", "13", "66", "1", "15"],
+    "selection": "Use one midway development task and additional train tasks with return, cancellation, exchange and item-edit reference actions. All census tasks have empty natural-language assertions.",
+    "judge_smoke_task": "3",
+    "judge_model": "openrouter/openai/gpt-5.4-mini",
+    "judge_settings": {"reasoning_effort": "low", "timeout": 25, "max_tokens": 1024},
+    "model_records": "Existing runner saved raw actor and user completions in messages; exact provider requests and the separate judge completion were not captured in this pilot.",
+    "eligibility_probe": "31 previously unused official test IDs have a retail reference write, of which 22 have empty natural-language assertions. Runtime adapter and scorer coverage remain to be verified."
+  },
+  "held_out_manifest_status": "Pending eligibility review and frozen before any held-out execution"
+}

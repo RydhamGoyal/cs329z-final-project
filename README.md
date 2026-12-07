@@ -1,10 +1,30 @@
-# When Should an Agent Check Its Work?
+# CS329Z Final Project
 
-This CS329Z prototype studies selective outcome verification in stateful customer-service workflows. It runs the official [tau2-bench](https://github.com/sierra-research/tau2-bench) retail environment, user simulator, `LLMAgent`, and evaluator. A small controller intercepts completed tool calls, decides whether to read back state, and compares observed state with user-visible intent. The benchmark is pinned to commit `033bf082f48e4a3c6a1256208e93cf2ce9c3bb6f` (tau2 2.0.0). No upstream files are patched.
+I built an AI customer-service agent that handles retail tasks in [tau2-bench](https://github.com/sierra-research/tau2-bench). When the agent changes an order, my system can read the order back and check whether the change matches what the customer asked for. I compare several ways of deciding when to check, including checking every change and checking only changes that appear risky. The setup below pins tau2-bench to commit `033bf082f48e4a3c6a1256208e93cf2ce9c3bb6f`. I did not change its source code.
 
-**Status:** 5 development and 5 held-out retail tasks have been run under five policies at seed 42. The held-out risk policy scored 2/5 with 14 readbacks, versus 3/5 with zero readbacks for no verification. Across three held-out seeds, risk and none each scored 10/15. These preliminary results do not show a reliability gain. The generated CSVs and the midway paper give the full findings and limitations.
+**What I have so far:** I ran 70 benchmark trials and built a viewer with five examples. In one held-out set, checking risky changes made 14 readbacks and completed 2 of 5 tasks. The agent with no checks made no readbacks and completed 3 of 5. Across three held-out seeds, both approaches completed 10 of 15 tasks. These results do not show a reliability gain yet.
 
-Private project repository: [RydhamGoyal/cs329z-selective-outcome-verification](https://github.com/RydhamGoyal/cs329z-selective-outcome-verification). Grant course staff access before submitting a private link; public visibility requires explicit owner approval.
+## Explore the saved runs
+
+Public demo: [cs329z-selective-outcome-verificati.vercel.app](https://cs329z-selective-outcome-verificati.vercel.app/)
+
+From the repository folder, launch the local viewer. It builds a sanitized replay bundle from the included traces and serves only the `demo/` directory. This command needs no API key and makes no model calls.
+
+```bash
+python3 -m scripts.serve_demo
+```
+
+Open `http://127.0.0.1:8765`. The home page explains the experiment. **Saved traces** contains five named examples chosen to show the mechanism and its limits; each has a short explanation of what happened and why it matters. The repeat trials are summarized in **Results** rather than listed individually. Click a tool step to inspect its arguments, response, risk features, and independent readback. **Replay simulation** presents the saved run at a reading pace; the slider adjusts playback speed. Replay does not start a new experiment. The two controlled fault traces are labeled separately from natural benchmark trials. Saved runs remain under `outputs/` for reproduction.
+
+To publish the same static viewer on Vercel, regenerate its five sanitized traces and deploy from `demo/`. The deployment does not need a model key or the tau2 runtime.
+
+```bash
+npm install -g vercel
+vercel login
+python3 -m scripts.build_demo_data
+cd demo
+vercel deploy --prod
+```
 
 ## Setup
 
@@ -69,21 +89,7 @@ The controlled fault is explicitly excluded from natural task-success comparison
 
 The traces are JSON; per-run tables are `comparison.csv`, aggregate tables are `policy_summary.csv`, and the descriptive figure is `report/figures/policy_tradeoff.png`. Regenerate the figure with `python3 -m scripts.plot_results` in an environment with `matplotlib==3.8.4`.
 
-The three-page midway paper is `report/MIDWAY_REPORT.pdf`; its self-contained, Overleaf-ready source is `report/MIDWAY_REPORT.tex`. To rebuild locally with a LaTeX installation:
-
-```bash
-latexmk -pdf -interaction=nonstopmode -halt-on-error -outdir=report report/MIDWAY_REPORT.tex
-```
-
-## Demo viewer
-
-Install or run Streamlit separately from the tau2 environment (the viewer only reads saved traces):
-
-```bash
-uv run --no-project --with streamlit==1.56.0 streamlit run app.py
-```
-
-Select a benchmark collection, task, and policy. The viewer shows the dialogue, state-changing actions, four risk factors, checkpoint/readback evidence, correction events, official reward, token count, latency, and list-price model estimate. It labels injected fault traces separately. For a short recording, compare held-out policies first, then select the controlled task-41 fault pair to show detection and local repair. State clearly that the injected fault is separate from natural benchmark results.
+The viewer reads saved JSON traces. It shows customer instructions, state-changing actions, risk features, readback evidence, verdicts, and official reward. The injected fault is excluded from natural benchmark success rates. To regenerate its data without serving the UI, run `python3 -m scripts.build_demo_data`.
 
 ## Architecture and limits
 
