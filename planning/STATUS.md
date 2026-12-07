@@ -1,5 +1,7 @@
 # Project status
 
+The completed Tier 1 work is checkpointed at `4bd63eb`. The stress batch is pending the design decisions in [LATEST.md](LATEST.md). Offline diagnosis found nine attempted but undispatched Shepherd reads. The Tier 1 no-read observation requires a corrected benchmark port and rerun before interpretation.
+
 ## Tier 1 implementation and measurements
 
 - Checkpoint commit `655235f` includes the preceding pilot and demo sources. The MP4 and temporary Overleaf file remain untracked and are absent from the commit.
@@ -53,3 +55,22 @@ Run a small balanced live comparison before the full matrix. Use measured spend 
 | Demo slides | [Outline](presentation/OUTLINE.md), [controlled comparison](presentation/CONTROLLED_TRACE.md), [result table](presentation/TIER1_RESULTS.md), and [chart](presentation/tier1_error_vs_cost.png) drafted from saved evidence. |
 | Next implementation | Package the verified replay examples and add the Hermes host integration. Run the remaining tier comparisons as separately labeled additions. |
 | Final submission checks | Pending fresh-clone install, live run with a supplied key, no-key replay, figure regeneration, and Hermes plugin installation. |
+
+## Dec 7, matched stress batch
+
+- Tier 1 checkpoint `4bd63eb` remains the reference for the frozen native matrix. The first Shepherd + reads port is retained as an archived port bug. The corrected version runs with the two preflight-enabled no-read variants on the native matrix and all eight arms on the stress matrix.
+- Launched detached as PID 31800 after 70 tests, pinned-model accounting checks, a live ToolSandbox timing case with keyless replay, and a controlled retail profile-repair replay through the actual tool. Four-way retail fault behavior is recorded as clean, F1, F2, and F3. The untouched native arm archive and injected runs will be reported separately.
+- The frozen batch contains 2,570 runs. Estimate $56.89 and about seven hours. Approximate allocation is $42.08 for retail stress, $5.86 for the retail native reruns, and $8.96 for the ToolSandbox timing arms. Keep the hard cap at $60. At launch, smoke checks accounted for $0.03765 in confirmed spend and $0.00429 in unresolved reservations. The shared ledger and [latest commands](LATEST.md) track actual spend, in-flight reservations, progress, and resume.
+- The batch analysis and audit queue are ready to regenerate after completion. Shared-preflight block precision, sources of native monitor degradation, and the presentation figures are follow-up work.
+
+## Dec 7, stopped the first stress batch
+
+- Sent SIGTERM to process group 31800 and confirmed the runner exited. It left 27 completed runs for diagnostics. The ledger recorded $0.58119 charged and $0.01713 reserved with no confirmed charge.
+- Task 5 exposes an offline labeling disagreement. The actual dialogue authorized a Desk Lamp exchange. The official τ² reference instead targets a water-bottle return. A reference-only false-intervention scorer would miss the verified exchange false alarm.
+- Waiting for the user's decision on the [proposed offline rubric](LATEST.md) before implementing changes or launching the corrected matrix.
+
+## Dec 7, corrected stress matrix
+
+- The approved offline rubric now distinguishes authorization at the time of the intervention from reference alignment and measures harms from unnecessary oversight. The reviewer cache is isolated from the runtime extractor. Human agreement is stratified by intervention status.
+- The corrected matrix has 2,880 paired runs. It reruns all eight arms on the 31 native tasks and both seeds and retains three matched retail fault families and both ToolSandbox timing conditions.
+- Estimated spend is $77.96 for the corrected matrix, with an $80 total hard cap and about 7.5 hours of wall time. Accrued charges and outstanding reservations from the archived batch carry forward into the cap. Completed files from the archived batch are separate from the corrected results.

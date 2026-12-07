@@ -10,10 +10,10 @@ import time
 from .config import load_project_env
 
 
-def run(task_id, arm, seed, *, fault=False, replay=None):
+def run(task_id, arm, seed, *, fault=False, replay=None, advanced=False, target=None, verifier="structured", offline=False):
     from tau2.runner import build_environment, build_user, get_tasks, run_simulation
 
-    from .faults import WrongAddressOnce
+    from .faults import RetailFault, WrongAddressOnce
     from .recorded_io import ModelRecord, active_record, install
     from .tier1 import Oversight, TierOneAgent, TierOneOrchestrator
 
@@ -23,11 +23,19 @@ def run(task_id, arm, seed, *, fault=False, replay=None):
     model = "openrouter/openai/gpt-4.1-mini"
     task = get_tasks("retail", task_ids=[task_id])[0]
     native_env = build_environment("retail")
-    env = WrongAddressOnce(native_env) if fault else native_env
+    env = native_env
+    if fault:
+        env = RetailFault(native_env, fault, target) if advanced else WrongAddressOnce(native_env)
     settings = {"temperature": 0, "timeout": 40}
-    actor = TierOneAgent(tools=env.get_tools(), domain_policy=env.get_policy(), llm=model, llm_args=settings)
+    offline_recorder = ModelRecord(replay=replay.get("offline_review_records", []) if replay is not None else None)
+    reviews = []
+    if advanced:
+        from .retail_controller import RetailAgent, RetailOversight
+    actor_type = RetailAgent if advanced else TierOneAgent
+    actor = actor_type(tools=env.get_tools(), domain_policy=env.get_policy(), llm=model, llm_args=settings)
     recorder = ModelRecord(replay=replay["model_records"] if replay is not None else None)
-    oversight = Oversight(arm, env, model, model_call=recorder.generate)
+    oversight = (RetailOversight(arm, env, model, model_call=recorder.generate, verifier=verifier)
+                 if advanced else Oversight(arm, env, model, model_call=recorder.generate))
     actor.oversight = oversight
     user = build_user("user_simulator", env, task, llm=model, llm_args=settings)
     orchestrator = TierOneOrchestrator(domain="retail", agent=actor, user=user, environment=env,
@@ -41,7 +49,17 @@ def run(task_id, arm, seed, *, fault=False, replay=None):
             result = orchestrator.run()
         else:
             result = run_simulation(orchestrator)
+        deployment_seconds = time.perf_counter() - start
+        if advanced:
+            oversight.judge_delivered()
         recorder.validate_complete()
+        if offline:
+            from .offline_review import review_outcomes
+
+            reviews = review_outcomes(result=result, task=task, policy=env.get_policy(),
+                                      receipts=oversight.receipts, events=oversight.events,
+                                      claims=oversight.claims, call=offline_recorder.generate)
+            offline_recorder.validate_complete()
     finally:
         active_record.reset(token)
     evaluation = result.reward_info.model_dump(mode="json") if result.reward_info else None
@@ -56,9 +74,11 @@ def run(task_id, arm, seed, *, fault=False, replay=None):
         "requested_street": env.intended_street,
         "injected_street": env.injected_street,
         "repaired": native_env.tools.db.orders[env.faulted_order_id].address.address1 == env.intended_street,
-    } if fault and env.triggered else None
+    } if fault and env.triggered and not advanced else None
+    if advanced and fault and env.triggered:
+        resource_state = {**env.event, "final": oversight.actual_after(tuple(env.event["resource"]))}
     provider_cost = sum(((row["response"].get("raw_data") or {}).get("usage") or {}).get("cost") or 0.0
-                        for row in recorder.records)
+                        for row in recorder.records + offline_recorder.records)
     state_hash = hashlib.sha256(str(native_env.get_db_hash()).encode()).hexdigest()
     trace = {"benchmark": "tau2 retail", "benchmark_commit": "033bf082f48e4a3c6a1256208e93cf2ce9c3bb6f",
              "task_id": task_id, "seed": seed, "arm": arm, "fault_assigned": fault,
@@ -70,6 +90,13 @@ def run(task_id, arm, seed, *, fault=False, replay=None):
              "receipts": oversight.receipts, "events": oversight.events,
              "dependencies": oversight.dependencies,
              "messages": [message.model_dump(mode="json") for message in result.messages]}
+    if advanced:
+        trace.update({"advanced": True, "assigned_tool": target, "claims": oversight.claims,
+                      "verifier": verifier})
+    if offline:
+        trace.update({"offline_review": reviews, "offline_review_records": offline_recorder.records,
+                      "deployment_seconds": deployment_seconds,
+                      "official_reference": task.evaluation_criteria.model_dump(mode="json")})
     if replay is not None:
         validate_replay(replay, trace)
     return trace
@@ -95,6 +122,8 @@ def validate_replay(recorded, replayed):
 
     if interventions(recorded) != interventions(replayed):
         raise ValueError("Replay changed an intervention or a supervisor's observation")
+    if "offline_review" in recorded and recorded["offline_review"] != replayed.get("offline_review"):
+        raise ValueError("Replay changed independent adjudication")
 
 
 def main():
@@ -105,19 +134,30 @@ def main():
     parser.add_argument("--task-id")
     parser.add_argument("--arm", choices=ARMS, default="none")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--fault", action="store_true")
+    controlled = parser.add_mutually_exclusive_group()
+    controlled.add_argument("--fault", action="store_true", help="Replay the original shipping fault design")
+    controlled.add_argument("--family", choices=("F1", "F2", "F3"))
+    parser.add_argument("--target")
+    parser.add_argument("--verifier", choices=("structured", "rule"), default="structured")
+    parser.add_argument("--offline-review", action="store_true")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--replay", type=Path)
     args = parser.parse_args()
     if args.replay:
         original = json.loads(args.replay.read_text())
         trace = run(original["task_id"], original["arm"], original["seed"],
-                    fault=original["fault_assigned"], replay=original)
+                    fault=original["fault_assigned"], replay=original, advanced=original.get("advanced", False),
+                    target=original.get("assigned_tool"), verifier=original.get("verifier", "structured"),
+                    offline="offline_review" in original)
         print(f"Replayed {len(trace['model_records'])} responses with identical tools, dialogue and final state.")
         return
     if not args.task_id or args.out is None:
         parser.error("Live runs require --task-id and --out")
-    trace = run(args.task_id, args.arm, args.seed, fault=args.fault)
+    if args.family and not args.target:
+        parser.error("A stress fault requires --target")
+    trace = run(args.task_id, args.arm, args.seed, fault=args.family or args.fault,
+                target=args.target, advanced=bool(args.family or args.offline_review), verifier=args.verifier,
+                offline=args.offline_review)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("x") as output:
         json.dump(trace, output, indent=2)

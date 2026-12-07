@@ -1,11 +1,42 @@
-# Tier 1 handoff
+# Corrected stress batch
 
-Checkpoint **655235f** excludes the MP4 and temporary Overleaf file. The success-claim guard is implemented. It uses the user’s confirmed dialogue to decide what should have happened and independent state to decide what did happen. Both natural regression cases pass. An irreversible partial-cancellation mismatch produces an honest disclosure of the whole-order cancellation.
+The first batch was stopped after 27 completed runs. Its files remain under `outputs/stress_batch/`. The corrected batch uses the separate `outputs/stress_batch_v2/` directory.
 
-All **372 frozen τ² runs** are complete. The dependency arm finished **40/62** tasks and no oversight finished **35/62**. The paired interval crosses zero. The dependency arm cost about 18% less than Shepherd with reads and made four fewer readbacks than checking every write. Its total cost exceeded checking every write. [Results and chart](presentation/TIER1_RESULTS.md)
+The runtime verifier now separates original order items from requested replacement variants. It normalizes option names such as `power source` and `power_source`, and an ID that cannot identify an independently observed original produces UNKNOWN. Tests cover both Task 5 extraction errors, returns without replacement items, item changes, addresses, payment changes, and cancellation scope.
 
-The audited natural census covers all 62 baseline runs. Of seven identifiable wrong proposals, shadow preflight flagged one and the post-write claim checkpoint found zero additional cases on those same trajectories. The less-constrained live arms took different paths. The frozen dependency arm delivered one verified honest disclosure on a different natural trajectory. The audit found two types of false labeling around cancellation and item scope. The rules were tightened, 366 recordings replayed unchanged, and the other six were rerun separately for correction validation. [Census](../outputs/tier1/analysis/census.json) · [Replay audit](../outputs/tier1/analysis/post_audit_replay.json)
+GPT-5.4 mini independently reviews completed retail trajectories. It sees complete dialogue, checkpoint positions, persisted before/after state, policy and the official τ² reference. The checkpoint determines which user instructions were in force. The reviewer uses its own prompt, requests, and replay records. The audit queue oversamples interventions and hides the reviewer's judgments. Agreement is reported separately for interventions and non-intervened claims.
 
-The ToolSandbox supplement supplies the clearest timing demonstration. The dependency guard observed the still-disabled setting, paused the send, and the actor repaired the setting before retrying. Both the controlled native branch and τ² steering replay without credentials. The slide materials open with the real **5 p.m. request → 11 p.m. stored → 5 p.m. claimed** reminder trace and then show the controlled case. [Slide outline](presentation/OUTLINE.md) · [Controlled traces](presentation/CONTROLLED_TRACE.md)
+The intervention table reports unnecessary preflight blocks, false post-write interventions, confirmed catches, uncertainty, reference disagreements, and official native reward. It provides separate rows for native, triggered stress, and untriggered stress runs. Offline reviewer and claim judge charges count toward the budget. Deployment cost excludes both graders.
 
-**Recorded Tier 1 spend was $8.44.** Tiers 2 and 3 have no spend in this pass. The suite passed **40 tests**. The Hermes host plugin, unified install and self-test, and later-tier comparisons remain open. [Status](STATUS.md)
+## Corrected matrix
+
+| Suite | Runs | Estimated cost |
+| --- | ---: | ---: |
+| τ² native, all 8 arms | 496 | $17.25 |
+| τ² F1 | 496 | $17.25 |
+| τ² F2 | 496 | $17.25 |
+| τ² F3 | 496 | $17.25 |
+| ToolSandbox clean timing | 448 | $4.48 |
+| ToolSandbox faulted timing | 448 | $4.48 |
+| Total | 2,880 | $77.96 |
+
+The $80 hard cap includes unfinished reservations and the stopped batch's charges. Projected wall time is about 7.5 hours, subject to provider latency and retries. Matched groups are dispatched together with up to eight concurrent arms. The code runs from a dedicated Git archive, and the commit is stamped in the result manifest and every completed run.
+
+## Artifacts and commands
+
+- Frozen assignment matrix in [stress_manifest.json](stress_manifest.json)
+- Process receipt at `outputs/stress_batch_v2/launch.json`
+- Progress at `outputs/stress_batch_v2/progress.json`
+- Detached log at `outputs/stress_batch_v2/runner.log`
+- Replayable runs and separate reviewer records under `outputs/stress_batch_v2/runs/`
+- Tables, chart, and blinded queues under `outputs/stress_batch_v2/analysis/`
+
+From the repository root, inspect progress or regenerate the final artifacts after completion.
+
+```sh
+cat outputs/stress_batch_v2/progress.json
+tail -n 80 outputs/stress_batch_v2/runner.log
+MPLCONFIGDIR=/tmp/cs329z-matplotlib python3 -m scripts.analyze_stress_batch
+```
+
+To calculate human agreement, annotate the exported outcome queue and pass the file to the same analysis command with `--outcome-audited PATH`. The claim-association audit remains available with `--audited PATH`.

@@ -41,13 +41,14 @@ class RecordedOpenRouter:
         }
         if tools is not NOT_GIVEN:
             request["tools"] = list(tools)
+        request = self.prepare_request(role, request)
         canonical = json.dumps({"version": 1, "role": role, "request": request},
                                sort_keys=True, separators=(",", ":"))
         request_id = hashlib.sha256(canonical.encode()).hexdigest()
         occurrence = self.counts.get(request_id, 0)
         self.counts[request_id] = occurrence + 1
         start = time.perf_counter()
-        response = self.client.chat.completions.create(**request)
+        response = self.dispatch(dict(request))
         elapsed = time.perf_counter() - start
         if response.usage:
             self.prompt_tokens += response.usage.prompt_tokens or 0
@@ -60,6 +61,12 @@ class RecordedOpenRouter:
         self.record_file.write(json.dumps(record) + "\n")
         self.record_file.flush()
         return response
+
+    def prepare_request(self, role, request):
+        return request
+
+    def dispatch(self, request):
+        return self.client.chat.completions.create(**request)
 
 
 class OpenRouterRole:
