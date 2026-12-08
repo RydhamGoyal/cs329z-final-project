@@ -67,7 +67,10 @@ class RecordedResponses:
         if fingerprint in self.cache:
             return self.cache[fingerprint]
         price_in, price_out = RATES[model]
-        quote = units(((2 * len(payload) + 2048) * price_in + max_output * price_out) / 1_000_000)
+        # Reserve the highest applicable cache-write and output rates for Sol.
+        prompt_ceiling = Decimal("10") if model == REFLECTION_MODEL else price_in
+        output_ceiling = Decimal("15") if model == REFLECTION_MODEL else price_out
+        quote = units(((2 * len(payload) + 2048) * prompt_ceiling + max_output * output_ceiling) / 1_000_000)
         record = {"provider": "openai", "role": role, "model": model,
                   "request_sha256": fingerprint, "request": params}
         reservation = self.ledger.reserve(role, model, quote)
@@ -77,10 +80,11 @@ class RecordedResponses:
             self.log({**record, "status": "request_failed"})
             raise
         usage = response.usage
-        charge = (usage.input_tokens * price_in + usage.output_tokens * price_out) / 1_000_000
+        metering = usage.model_dump(mode="json")
+        charge = request_cost(model, metering)
         self.ledger.settle(reservation, charge)
-        self.log({**record, "status": response.status, "usage": usage.model_dump(mode="json"),
-                  "billed_at_uncached_rate_usd": float(charge), "response_model": response.model,
+        self.log({**record, "status": response.status, "usage": metering,
+                  "metered_usd": float(charge), "response_model": response.model,
                   "text": response.output_text})
         if units(charge) > quote:
             raise SpendLimit("OpenAI usage exceeded the reservation")
@@ -103,6 +107,28 @@ class RecordedResponses:
         return score(prediction, case["gold"]), {"case": case["id"], "input": payload,
                                                 "output": result, "prediction": prediction,
                                                 "expected": case["gold"]}
+
+
+def request_cost(model, usage):
+    price_in, price_out = RATES[model]
+    input_tokens = usage["input_tokens"]
+    details = usage.get("input_tokens_details") or {}
+    hits = details.get("cached_tokens") or 0
+    cache_price = Decimal("0.10")
+    writes = details.get("cache_write_tokens") or 0
+    long_writes = (details.get("cache_write_tokens_details") or {}).get("ttl_12h_tokens") or 0
+    short_write_rate, long_write_rate = price_in, price_in
+    if model == REFLECTION_MODEL:
+        short_write_rate, long_write_rate = Decimal("2.50"), Decimal("5")
+        if input_tokens > 272_000:
+            price_in *= 2
+            cache_price *= 2
+            short_write_rate *= 2
+            long_write_rate *= 2
+            price_out *= Decimal("1.5")
+    return ((input_tokens - hits - writes) * price_in + hits * cache_price
+            + (writes - long_writes) * short_write_rate + long_writes * long_write_rate
+            + usage["output_tokens"] * price_out) / 1_000_000
 
 
 def load_split(directory, split):
@@ -129,15 +155,20 @@ def main():
     if not args.out or not args.cap or not 0 < args.cap <= 15 or not 0 < args.max_evals <= 1500:
         parser.error("Execution requires a new output directory, a cap up to USD 15 and 1–1500 evaluations per objective")
 
+    import ssl
+
     from dotenv import dotenv_values
     from gepa.optimize_anything import EngineConfig, GEPAConfig, ReflectionConfig, optimize_anything
+    import httpx
     from openai import OpenAI
+    import truststore
 
     key = dotenv_values(args.env_file).get("OPENAI_API_KEY")
     if not key:
         raise SystemExit("OPENAI_API_KEY is missing from the specified OpenAI environment file")
     args.out.mkdir(parents=True, exist_ok=False)
-    client = OpenAI(api_key=key, base_url="https://api.openai.com/v1", max_retries=0, timeout=60)
+    tls = httpx.Client(verify=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT), timeout=60)
+    client = OpenAI(api_key=key, base_url="https://api.openai.com/v1", max_retries=0, http_client=tls)
     recorder = RecordedResponses(client, args.out, args.cap)
     for objective, seed_prompt in (("intent", INTENT), ("preflight", PREFLIGHT)):
         train, validation, test = ([case for case in cases if case["objective"] == objective]
