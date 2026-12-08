@@ -147,10 +147,20 @@ class CheckpointReplay:
                         "_visible_payments": profile.get("payment_methods")}
             old = V2_COMPARE(effect.tool, evidence, effect.expected)
             reference = {"verdict": old.status, "reason": old.reason}
+        comparisons = {mode: self.compare(mode, effect, observation, environment) for mode in self.shadows}
+        shared_reference = None
+        if V2_COMPARE:
+            local = self.shadows["local_reads"]
+            profile = local.ordinary_records.get(("profile", observation.get("user_id"))) or {}
+            shared_evidence = {**observation, "_visible_products": local.visible_products,
+                               "_visible_payments": profile.get("payment_methods")}
+            old = V2_COMPARE(effect.tool, shared_evidence, effect.expected)
+            shared_reference = {"verdict": old.status, "reason": old.reason}
         self.steps.append({
             "write_id": effect.id, "tool": effect.tool, "old": verdict.status,
             "v2_comparator": reference,
-            **{mode: self.compare(mode, effect, observation, environment) for mode in self.shadows},
+            "v2_comparator_shared": shared_reference,
+            **comparisons,
             "dialogue": effect.dialogue, "observed": observation, "before": before,
             "event_index": self.cursor, "raw_intent": effect.expected,
         })

@@ -5,6 +5,9 @@ from copy import deepcopy
 import re
 
 from .outcomes import Verdict, normalize
+from .retail_catalog import (CATALOG_CONFLICT, CATALOG_MISSING, EXCHANGE_PRICE_MISSING,
+                             catalog_conflicts, catalog_variant, changed_items,
+                             exchange_price_difference, item_identifiers, price)
 
 
 INTENT = """Extract confirmed intent for the named operation from the conversation.
@@ -55,6 +58,28 @@ PAYMENT_FIELDS = {"payment_method_id", "payment_source", "card_last_four"}
 ITEM_TOOLS = {"modify_pending_order_items", "exchange_delivered_order_items",
               "return_delivered_order_items"}
 CATALOG_UNRESOLVED = "A requested option did not map uniquely to the product catalog"
+CANCEL_REASON_UNRESOLVED = "The cancellation reason did not map uniquely to an allowed reason"
+CANCEL_REASONS = {
+    "no longer needed": (
+        r"(?:i|we) (?:no longer|do not|don t) need (?:it|them|(?:the|those|these|my) (?:items?|order))"
+        r"(?: any ?more)?|(?:it|they|(?:the|those|these|my) (?:items?|order)) "
+        r"(?:is|are) no longer needed|not needed any ?more"
+    ),
+    "ordered by mistake": (
+        r"(?:(?:i|we) )?(?:accidentally ordered(?: (?:it|them|(?:these|those|the) items?))?"
+        r"|(?:placed|made) (?:this|the|my|an) order (?:by mistake|accidentally|in error)"
+        r"|ordered(?: (?:it|them|(?:these|those|the) items?))? (?:accidentally|by mistake|in error))"
+    ),
+}
+
+
+def cancellation_reason(value):
+    if not isinstance(value, str):
+        return None
+    reason = normalize(value)
+    matches = [allowed for allowed, pattern in CANCEL_REASONS.items()
+               if reason == allowed or re.fullmatch(pattern, reason)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def field_path(field):
@@ -210,23 +235,28 @@ def original_id(original, stored):
 
 def exchange_variants(changes, items, catalogs):
     original, replacement = Counter(), Counter()
+    lines = Counter()
     for change in changes:
         destination = change.get("replacement") or {}
         identifier = original_id(change["original"], items)
         new_id = destination.get("variant_id")
         if not identifier:
             return None
+        product_ids = {item.get("product_id") for item in items if str(item["item_id"]) == identifier}
+        if len(product_ids) != 1:
+            return None
+        product_id = next(iter(product_ids))
         if not new_id:
             options = destination.get("options")
-            product_ids = {item.get("product_id") for item in items if str(item["item_id"]) == identifier}
-            matches = [variant for product in product_ids for variant in catalogs.get(product, {}).values()
+            matches = [variant for variant in catalogs.get(product_id, {}).values()
                        if isinstance(options, dict) and options and options_match(variant.get("options") or {}, options)]
             new_id = matches[0].get("item_id") if len(matches) == 1 else None
         if not new_id:
             return None
         original[identifier] += change.get("quantity", 1)
         replacement[str(new_id)] += change.get("quantity", 1)
-    return original, replacement
+        lines[product_id, str(new_id)] += change.get("quantity", 1)
+    return original, replacement, lines
 
 
 def profile_conflict(state, intent):
@@ -254,6 +284,17 @@ def compare_retail(kind, state, intent, *, full_fields=False):
         info = state.get("status")
         current = f" Its current status is {info}." if info else ""
         return Verdict("MISMATCH", reason, f"{where} does not reflect the confirmed request. {reason}.{current}")
+
+    prior_items = (state.get("_visible_before") or {}).get("items")
+    stored_items = state.get("items") or []
+    catalogs = state.get("_visible_products") or {}
+    missing_catalog = False
+    if full_fields and kind == "modify_pending_order_items" and isinstance(prior_items, list):
+        conflicts, unavailable = catalog_conflicts(changed_items(prior_items, stored_items), catalogs)
+        if conflicts:
+            details = ", ".join(f"{identifier} ({' and '.join(fields)})" for identifier, fields in conflicts)
+            return mismatch(CATALOG_CONFLICT + details)
+        missing_catalog = bool(unavailable)
 
     order_id = intent.get("order_id")
     unresolved = unresolved_paths(kind, intent)
@@ -297,7 +338,14 @@ def compare_retail(kind, state, intent, *, full_fields=False):
         if scope != "whole_order":
             return Verdict("UNKNOWN", "Cancellation scope could not be established")
         reason = intent.get("cancel_reason")
-        if reason and differs(state.get("cancel_reason"), reason):
+        if full_fields:
+            authorized = cancellation_reason(reason)
+            recorded = cancellation_reason(state.get("cancel_reason"))
+            if not authorized or not recorded:
+                return Verdict("UNKNOWN", CANCEL_REASON_UNRESOLVED)
+            if recorded != authorized:
+                return mismatch("The recorded cancellation reason differs from the authorized reason")
+        elif reason and differs(state.get("cancel_reason"), reason):
             return mismatch("The recorded cancellation reason differs from the authorized reason")
     if kind.endswith("_address"):
         desired = intent.get("address")
@@ -331,7 +379,7 @@ def compare_retail(kind, state, intent, *, full_fields=False):
             comparison = exchange_variants(changes, items, state.get("_visible_products", {}))
             if not comparison:
                 return Verdict("UNKNOWN", "The original and replacement variant roles could not be resolved")
-            expected, replacement = comparison
+            expected, replacement, lines = comparison
             if full_fields and intent.get("scope") == "whole_order" and (
                 expected != Counter(str(item["item_id"]) for item in items)
             ):
@@ -339,11 +387,22 @@ def compare_retail(kind, state, intent, *, full_fields=False):
             if replacement != Counter(str(value) for value in state.get("exchange_new_items") or []):
                 return mismatch("The recorded replacement variants differ")
             if full_fields:
+                if any(catalogs.get(product) and not catalog_variant(catalogs, product, identifier)
+                       for product, identifier in lines):
+                    return mismatch("The replacement variant does not belong to its confirmed product")
                 options = replacement_options_match(changes, replacement, state)
                 if options is False:
                     return mismatch("The stored variant options differ from the confirmed options")
                 if options is None:
                     return Verdict("UNKNOWN", "Some confirmed replacement options could not be verified")
+                if isinstance(prior_items, list) and changed_items(prior_items, items):
+                    return mismatch("The exchange changed original order-line records")
+                expected_price = exchange_price_difference(items, expected, replacement, catalogs)
+                recorded_price = price(state.get("exchange_price_difference"))
+                if expected_price is None or recorded_price is None:
+                    return Verdict("UNKNOWN", EXCHANGE_PRICE_MISSING)
+                if expected_price != recorded_price:
+                    return mismatch("The recorded exchange price difference differs from the selected variants")
         elif items and intent.get("scope") == "whole_order":
             expected = Counter(str(item["item_id"]) for item in items)
         else:
@@ -368,13 +427,15 @@ def compare_retail(kind, state, intent, *, full_fields=False):
             resolved = exchange_variants(changes, prior, state.get("_visible_products", {}))
             if resolved is None:
                 return Verdict("UNKNOWN", "The original and replacement items could not be mapped to the order")
-            old, new = resolved
+            old, new, expected_lines = resolved
             initial = Counter(str(item["item_id"]) for item in prior)
             if old - initial:
                 return Verdict("UNKNOWN", "No unique original selection with the requested quantities")
             final = Counter(str(item["item_id"]) for item in state.get("items", []))
             if initial - old + new != final:
                 return mismatch("The replacements or the unchanged items on the order differ")
+            if item_identifiers(changed_items(prior, stored_items)) != expected_lines:
+                return mismatch("The changed order-line records differ from the authorized products and quantities")
         for change in changes:
             replacement = change.get("replacement") or {}
             options = replacement.get("options") or {}
@@ -388,6 +449,8 @@ def compare_retail(kind, state, intent, *, full_fields=False):
                          not differs(row.get("name"), name) and options_match(row.get("options") or {}, options))]
             if len(matching) < change.get("quantity", 1):
                 return mismatch("The requested replacement variants are absent")
+        if missing_catalog:
+            return Verdict("UNKNOWN", CATALOG_MISSING)
     payment_id = intent.get("payment_method_id")
     payment_source = intent.get("payment_source")
     require_payment = kind == "modify_pending_order_payment" or (

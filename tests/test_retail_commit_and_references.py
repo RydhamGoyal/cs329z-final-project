@@ -131,13 +131,16 @@ def test_invalid_intent_json_gets_one_retry_and_only_then_requires_qualification
 
 
 def test_items_and_transaction_compare_every_requested_field():
-    old = [{"item_id": "old", "name": "Desk Lamp"}, {"item_id": "unchanged", "name": "Watch"}]
+    old = [{"item_id": "old", "product_id": "lamp", "name": "Desk Lamp"},
+           {"item_id": "unchanged", "name": "Watch"}]
     base = [{"transaction_type": "payment", "payment_method_id": "original"}]
     desired = {"authorization": "confirmed", "payment_method_id": "wanted",
                "item_changes": [{"quantity": 1, "original": {"item_id": "old", "product_name": "Desk Lamp"},
                                  "replacement": {"variant_id": "new", "options": {"color": "silver"}}}]}
+    new = {"item_id": "new", "product_id": "lamp", "name": "Desk Lamp", "price": 20,
+           "options": {"color": "silver"}}
     observed = {"status": "pending (item modified)", "_visible_before": {"items": old, "payment_history": base},
-                "items": [{"item_id": "new", "name": "Desk Lamp", "options": {"color": "silver"}}, old[1]],
+                "items": [new, old[1]], "_visible_products": {"lamp": {"new": new}},
                 "payment_history": [*base, {"transaction_type": "payment", "payment_method_id": "wanted"}]}
     tool = "modify_pending_order_items"
     assert compare_retail(tool, observed, desired, full_fields=True).status == "MATCH"

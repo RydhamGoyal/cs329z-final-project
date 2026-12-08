@@ -11,8 +11,10 @@ from tau2.agent import LLMAgent
 from tau2.data_model.message import SystemMessage, ToolCall
 
 from .controller import CLAIM, Contract, Controller, Pending, accepted_ids, claim_payload, detect_claim
-from .intent import ADDRESS, CATALOG_UNRESOLVED, INTENT, compare_retail, comparison_uses, differs, profile_conflict, unresolved_paths
+from .intent import (ADDRESS, CANCEL_REASON_UNRESOLVED, CATALOG_UNRESOLVED, INTENT, compare_retail,
+                     comparison_uses, differs, profile_conflict, unresolved_paths)
 from .outcomes import Verdict, compare_effect
+from .retail_catalog import CATALOG_MISSING, EXCHANGE_PRICE_MISSING, changed_items
 from .retail_evidence import READERS, ReferenceResolver, demonstrable_noncommit
 from .tier1 import Oversight, SHEPHERD, as_dialogue, parse_object, resource
 
@@ -160,14 +162,21 @@ class RetailOversight(Oversight):
         )
         grounded = resolver.hydrate(effect.expected, effect.tool, target_observation=observation)
         prior = self.before_observations.get(effect.id)
-        product_ids = {entry.get("product_id") for item in (prior, observation) if isinstance(item, dict)
-                       for entry in item.get("items", []) if entry.get("product_id")}
-        if (allow_reads and effect.tool in {"modify_pending_order_items", "exchange_delivered_order_items"}
-                and grounded.get("item_changes")):
-            # This catalog data can resolve user option descriptions and
-            # verify named options even when the dialogue provides a variant ID.
-            for product in sorted(product_ids)[:6]:
-                resolver.record("product", product)
+        if effect.tool in {"modify_pending_order_items", "exchange_delivered_order_items"}:
+            items = observation.get("items") or []
+            if effect.tool == "modify_pending_order_items":
+                changed = changed_items((prior or {}).get("items") or [], items)
+            else:
+                selected = set(observation.get("exchange_items") or [])
+                changed = [item for item in items if item.get("item_id") in selected]
+            required = {item["product_id"] for item in changed if item.get("product_id")}
+            for product in sorted(required):
+                resolver.record("product", product, required=True)
+            if grounded.get("item_changes"):
+                products = {item["product_id"] for item in items + ((prior or {}).get("items") or [])
+                            if item.get("product_id")}
+                for product in sorted(products - required)[:6]:
+                    resolver.record("product", product)
         if (comparison_uses(effect.tool, "payment_source", grounded)
                 and grounded.get("payment_source") not in {None, "original"}
                 and not grounded.get("payment_method_id")):
@@ -189,7 +198,8 @@ class RetailOversight(Oversight):
         incomplete_address = (effect.tool.endswith("_address") and bool(resolved)
                               and resolved.get("address_mode") != "patch")
         return (effect.ambiguous or effect.id in self.unresolved_intent or incomplete_address
-                or (effect.verdict is not None and effect.verdict.reason == CATALOG_UNRESOLVED)
+                or (effect.verdict is not None and effect.verdict.reason in {
+                    CATALOG_UNRESOLVED, CATALOG_MISSING, EXCHANGE_PRICE_MISSING, CANCEL_REASON_UNRESOLVED})
                 or bool(unresolved_paths(effect.tool, resolved)))
 
     def relevant(self, call, effect):

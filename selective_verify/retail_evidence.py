@@ -429,15 +429,16 @@ class ReferenceResolver:
         self.used_records = set()
         self.issues = []
 
-    def record(self, source, identifier):
+    def record(self, source, identifier, *, required=False):
         if not identifier:
             return None
         self.used_records.add((source, identifier))
         if (source, identifier) in self.records:
             return self.records[(source, identifier)]
-        if not self.allow_reads or self.remaining <= 0:
+        if not self.allow_reads or (not required and self.remaining <= 0):
             return None
-        self.remaining -= 1
+        if not required:
+            self.remaining -= 1
         tool, field = READERS[source]
         result = self.lookup(tool, {field: identifier})
         if result:

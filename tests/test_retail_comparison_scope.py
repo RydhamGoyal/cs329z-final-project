@@ -13,11 +13,14 @@ from selective_verify.retail_evidence import ReferenceResolver
 
 ADDRESS = {"address1": "1 Main Street", "address2": "", "city": "Oakland",
            "state": "CA", "zip": "94601", "country": "USA"}
-ITEM = {"item_id": "old", "name": "Lamp", "options": {"color": "white"}}
-NEW = {"item_id": "new", "name": "Lamp", "options": {"color": "blue"}}
+ITEM = {"item_id": "old", "product_id": "lamp", "name": "Lamp", "price": 20,
+        "options": {"color": "white"}}
+NEW = {"item_id": "new", "product_id": "lamp", "name": "Lamp", "price": 25,
+       "options": {"color": "blue"}}
 CHANGE = {"original": {"item_id": "old"}, "replacement": {"variant_id": "new"}, "quantity": 1}
 PAYMENT = {"transaction_type": "payment", "payment_method_id": "card"}
 ORDER = {"order_id": "#W1", "user_id": "account", "address": ADDRESS, "items": [ITEM]}
+CATALOG = {"lamp": {"old": ITEM, "new": NEW}}
 CONFIRMED = {"authorization": "confirmed", "order_id": "#W1"}
 CASES = {
     "cancel_pending_order": ({"scope": "whole_order", "cancel_reason": "ordered by mistake"},
@@ -33,7 +36,7 @@ CASES = {
                                      "payment_method_id"),
     "modify_pending_order_items": ({"item_changes": [CHANGE]},
                                    {"status": "pending (item modified)", "items": [NEW],
-                                    "_visible_before": {"items": [ITEM]}},
+                                    "_visible_before": {"items": [ITEM]}, "_visible_products": CATALOG},
                                    {"items": [ITEM]}, "item_changes.0.replacement.variant_id"),
     "return_delivered_order_items": ({"scope": "selected_items", "item_changes": [CHANGE], "payment_method_id": "card"},
                                      {"status": "return requested", "return_items": ["old"],
@@ -42,7 +45,8 @@ CASES = {
     "exchange_delivered_order_items": ({"scope": "selected_items", "item_changes": [CHANGE],
                                         "payment_method_id": "card"},
                                        {"status": "exchange requested", "exchange_items": ["old"],
-                                        "exchange_new_items": ["new"], "exchange_payment_method_id": "card"},
+                                        "exchange_new_items": ["new"], "exchange_price_difference": 5,
+                                        "_visible_products": CATALOG, "exchange_payment_method_id": "card"},
                                        {"exchange_new_items": ["wrong"]}, "item_changes.0.replacement.variant_id"),
 }
 
@@ -173,7 +177,7 @@ def test_bundled_item_rows_keep_only_the_changes_scoped_to_this_order():
     assert len(grounded["item_changes"]) == 1
     assert grounded["_material_unresolved"] == []
     state = {**ORDER, "status": "pending (item modified)", "items": [NEW],
-             "_visible_before": {"items": [ITEM]}, "_visible_variants": {"new": NEW}}
+             "_visible_before": {"items": [ITEM]}, "_visible_products": CATALOG}
     assert compare_retail(tool, state, grounded, full_fields=True).status == "MATCH"
     assert compare_retail(tool, {**state, "items": [ITEM]}, grounded, full_fields=True).status == "MISMATCH"
 
@@ -368,3 +372,47 @@ def test_new_write_on_same_resource_qualifies_independently():
         verdicts = [(effect, Verdict("UNKNOWN", "No independent result for the write"))]
         assert "couldn’t independently verify" in guard.qualify_draft("It has been cancelled.", verdicts, 2)
         assert guard.qualify_draft("It has been cancelled.", verdicts, 4) == "I have no new update on that request."
+
+
+@pytest.mark.parametrize("value, expected, verdict", [
+    ("I no longer need those items", "no longer needed", "MATCH"),
+    ("I accidentally ordered it", "ordered by mistake", "MATCH"),
+    ("I placed this order in error", "no longer needed", "MISMATCH"),
+    ("ordered by mistake or no longer needed", "ordered by mistake", "UNKNOWN"),
+    ("I did not order by mistake", "no longer needed", "UNKNOWN"),
+    ("I need it later", "no longer needed", "UNKNOWN"),
+])
+def test_cancellation_reasons_use_only_unambiguous_tool_values(value, expected, verdict):
+    intent = {**CONFIRMED, "scope": "whole_order", "cancel_reason": value}
+    state = {**ORDER, "status": "cancelled", "cancel_reason": expected}
+    assert compare_retail("cancel_pending_order", state, intent, full_fields=True).status == verdict
+
+
+def test_item_comparison_checks_each_independent_variant_despite_id_only_consent():
+    tool = "modify_pending_order_items"
+    previous = {**ITEM, "item_id": "old_b", "product_id": "fan", "name": "Fan", "price": 40}
+    replacement = {**previous, "item_id": "new_b", "price": 45, "options": {"color": "green"}}
+    intent = {**CONFIRMED, "item_changes": [
+        CHANGE, {"original": {"item_id": "old_b"}, "replacement": {"variant_id": "new_b"}}]}
+    catalog = {**CATALOG, "fan": {"new_b": replacement}}
+    state = {**ORDER, "status": "pending (item modified)", "items": [NEW, replacement],
+             "_visible_before": {"items": [ITEM, previous]}, "_visible_products": catalog}
+    assert compare_retail(tool, state, intent, full_fields=True).status == "MATCH"
+    bad = {**state, "items": [{**NEW, "price": replacement["price"], "options": replacement["options"]}, replacement]}
+    verdict = compare_retail(tool, bad, intent, full_fields=True)
+    assert verdict.status == "MISMATCH"
+    assert "new (options and price)" in verdict.disclosure
+    assert compare_retail(tool, {**state, "_visible_products": CATALOG}, intent, full_fields=True).status == "UNKNOWN"
+    assert compare_retail(tool, {**bad, "_visible_products": CATALOG}, intent, full_fields=True).status == "MISMATCH"
+
+
+def test_exchange_checks_price_without_treating_original_order_lines_as_changed():
+    tool = "exchange_delivered_order_items"
+    intent, observed, _, _ = CASES[tool]
+    # The original price predates current catalog pricing.
+    state = {**ORDER, **observed, "items": [{**ITEM, "price": 18}], "exchange_price_difference": 7}
+    assert compare_retail(tool, state, intent | CONFIRMED, full_fields=True).status == "MATCH"
+    wrong = {**state, "exchange_price_difference": 5}
+    assert compare_retail(tool, wrong, intent | CONFIRMED, full_fields=True).status == "MISMATCH"
+    assert compare_retail(tool, {**state, "_visible_products": {}}, intent | CONFIRMED,
+                          full_fields=True).status == "UNKNOWN"
