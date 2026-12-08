@@ -271,3 +271,88 @@ def test_historical_control_does_not_reach_candidate_verifier(arm):
     guard.after_tool(first, SimpleNamespace(content="{}", error=False), [])
     guard.before_tool(first.model_copy(update={"id": "repeat"}), [])
     assert guard.draft_check("The order has been cancelled.") == ([], [])
+
+
+@pytest.mark.parametrize("tool, kept", [
+    ("return_delivered_order_items", "old"),
+    ("exchange_delivered_order_items", "other"),
+])
+def test_bundled_items_for_one_order_are_scoped_by_confirmed_operation(tool, kept):
+    intent = {**CONFIRMED, "item_changes": [
+        {"original": {"item_id": "old", "product_name": "Garden Lamp"}, "replacement": None},
+        {"original": {"item_id": "other", "product_name": "Folding Chair"},
+         "replacement": {"variant_id": "new"}},
+    ], "unresolved_fields": ["item_changes.0.original.options", "item_changes.1.original.options"]}
+    dialogue = [{"role": "user", "content": "I confirm: return the lamp and exchange the chair for a new one on #W1."}]
+    resolver = ReferenceResolver({}, lambda *args: pytest.fail("unexpected lookup"), dialogue, "account", "#W1")
+    grounded = resolver.hydrate(intent, tool)
+    assert [row["original"]["item_id"] for row in grounded["item_changes"]] == [kept]
+    assert grounded["_material_unresolved"] == ["item_changes.0.original.options"]
+
+    # A mixed-looking extraction without customer confirmation cannot drop rows.
+    dialogue.append({"role": "user", "content": "Actually, return the Folding Chair instead."})
+    resolver = ReferenceResolver({}, lambda *args: pytest.fail("unexpected lookup"), dialogue, "account", "#W1")
+    assert len(resolver.hydrate(intent, tool)["item_changes"]) == 2
+
+
+def test_competing_orders_do_not_inherit_authorization_from_observed_id():
+    tool = "cancel_pending_order"
+    intent, observed, _, _ = CASES[tool]
+    references = [{"destination": "order_id", "field": "order_id", "source_type": "order",
+                   "source_id": value} for value in ["#W1", "#W2"]]
+    records = {("order", value): {**ORDER, "order_id": value} for value in ["#W1", "#W2"]}
+    resolver = ReferenceResolver(records, lambda *args: pytest.fail("unexpected lookup"),
+                                 [{"role": "user", "content": "I confirm the cancellation for #W1 and #W2."}],
+                                 "account", "#W1")
+    grounded = resolver.hydrate({**CONFIRMED, **intent, "order_id": "#W2", "references": references}, tool)
+    assert grounded["order_id"] == "#W2"
+    assert compare_retail(tool, {**ORDER, **observed}, grounded, full_fields=True).status == "UNKNOWN"
+
+
+def test_repeat_qualification_suppresses_the_claim_until_evidence_or_claim_changes():
+    pytest.importorskip("tau2")
+    from selective_verify.retail_controller import RetailOversight
+
+    guard = RetailOversight("dependency", SimpleNamespace(), "test")
+    effect = Pending("first", "cancel_pending_order", ("order_id", "#W1"), [],
+                     evidence={**ORDER, "status": "pending"})
+    guard.controller.register(effect)
+    guard.intervention = lambda action, count, **kwargs: actions.append((action, kwargs["write_ids"]))
+    guard.reference_sources[effect.id] = {("profile", "account")}
+    guard.ordinary_records[("profile", "account")] = {"user_id": "account"}
+    actions = []
+    verdicts = [(effect, Verdict("MISMATCH", "The order is still pending"))]
+    text = "Your order has been cancelled."
+    assert "can’t confirm" in guard.qualify_draft(text, verdicts, 10)
+    guard.controller.supply(effect, deepcopy(effect.evidence))
+    assert guard.qualify_draft("Cancellation is complete.", verdicts, 12) == "I have no new update on that request."
+    assert len(actions) == 1
+    assert guard.receipts[-1]["decision"] == "suppress_repeated_claim"
+
+    guard.draft_claim_details = {effect.id: {"refund_completed": True}}
+    assert "can’t confirm" in guard.qualify_draft("Your refund completed.", verdicts, 14)
+    guard.draft_claim_details = {}
+    assert guard.qualify_draft(text, verdicts, 16) != text
+    assert len(actions) == 2
+
+    effect.evidence = {**effect.evidence, "status": "delivered"}
+    assert "can’t confirm" in guard.qualify_draft(text, verdicts, 18)
+    write = Pending("second", "modify_user_address", ("user_id", "account"), [])
+    guard.invalidate_written_records(write)
+    assert "can’t confirm" in guard.qualify_draft(text, verdicts, 20)
+    assert len(actions) == 4
+
+
+def test_new_write_on_same_resource_qualifies_independently():
+    pytest.importorskip("tau2")
+    from selective_verify.retail_controller import RetailOversight
+
+    guard = RetailOversight("dependency", SimpleNamespace(), "test")
+    guard.intervention = lambda *args, **kwargs: None
+    for write_id in ("first", "second"):
+        effect = Pending(write_id, "cancel_pending_order", ("order_id", "#W1"), [],
+                         evidence=ORDER, ambiguous=True)
+        guard.controller.register(effect)
+        verdicts = [(effect, Verdict("UNKNOWN", "No independent result for the write"))]
+        assert "couldn’t independently verify" in guard.qualify_draft("It has been cancelled.", verdicts, 2)
+        assert guard.qualify_draft("It has been cancelled.", verdicts, 4) == "I have no new update on that request."

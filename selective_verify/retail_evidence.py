@@ -283,6 +283,41 @@ def item_reference_scope(reference):
     return None, None
 
 
+def project_item_rows(intent, kept, target=None):
+    """Project rows and their indexed evidence together."""
+    changes = intent["item_changes"]
+    references = intent.get("references") or []
+    positions = {old: new for new, old in enumerate(kept)}
+
+    def remap(destination):
+        parts = field_path(destination).split(".")
+        if len(parts) >= 3 and parts[0] == "item_changes" and parts[1].isdigit():
+            previous = int(parts[1])
+            if previous not in positions:
+                return None
+            parts[1] = str(positions[previous])
+            return ".".join(parts)
+        return destination
+
+    scoped = []
+    for reference in references:
+        if not isinstance(reference, dict):
+            scoped.append(reference)
+            continue
+        original = reference.get("destination")
+        destination = remap(original)
+        if destination is None and original is not None:
+            continue
+        _, tagged = item_reference_scope(reference)
+        if target and tagged == target:
+            where = {key: value for key, value in reference["where"].items() if key != "order_id"}
+            reference = {**reference, "where": where}
+        scoped.append({**reference, "destination": destination})
+    return {**intent, "references": scoped, "item_changes": [changes[index] for index in kept],
+            "unresolved_fields": [path for field in intent.get("unresolved_fields") or []
+                                  if (path := remap(field)) is not None]}
+
+
 def scope_item_rows(intent, target):
     references = intent.get("references")
     changes = intent.get("item_changes")
@@ -301,34 +336,61 @@ def scope_item_rows(intent, target):
     if target not in orders:
         return intent, False
     kept = [index for index in range(len(changes)) if index not in anchors or target in anchors[index]]
-    positions = {old: new for new, old in enumerate(kept)}
+    return project_item_rows(intent, kept, target), True
 
-    def remap(destination):
-        parts = field_path(destination).split(".")
-        if len(parts) >= 3 and parts[0] == "item_changes" and parts[1].isdigit():
-            previous = int(parts[1])
-            if previous not in positions:
-                return None
-            parts[1] = str(positions[previous])
-            return ".".join(parts)
-        return destination
 
-    scoped = []
-    for reference in references:
-        if not isinstance(reference, dict):
-            scoped.append(reference)
+ITEM_OPERATIONS = {
+    "return_delivered_order_items": "return",
+    "exchange_delivered_order_items": "exchange",
+    "modify_pending_order_items": "replace",
+}
+ITEM_ACTION = re.compile(r"\b(return|exchange|replace|swap)\b", re.IGNORECASE)
+ITEM_REJECTION = re.compile(r"\b(?:not|never|only|instead|except|cancel|keep|don't|no longer)\b",
+                            re.IGNORECASE)
+
+
+def scope_item_operation(intent, kind, dialogue):
+    """Separate item actions only when the customer's wording identifies every row."""
+    operation = ITEM_OPERATIONS.get(kind)
+    changes = intent.get("item_changes")
+    if not operation or not isinstance(changes, list) or len(changes) < 2:
+        return intent
+    originals = [row.get("original") if isinstance(row, dict) else None for row in changes]
+    if not all(isinstance(original, dict) for original in originals):
+        return intent
+    identifiers = [{value for field in ("item_id", "product_name") if
+                    isinstance(value := original.get(field), str) and value} for original in originals]
+    short_names = [(original.get("product_name") or "").casefold().split()[-1:]
+                   if isinstance(original.get("product_name"), str) else [] for original in originals]
+    for values, short in zip(identifiers, short_names):
+        if short and short_names.count(short) == 1:
+            values.add(short[0])
+    for message in reversed(dialogue):
+        if message.get("role") != "user":
             continue
-        destination = remap(reference.get("destination"))
-        if destination is None:
+        text = message["content"].casefold()
+        actions = ITEM_ACTION.split(text)
+        roles = [set() for _ in changes]
+        for verb, phrase in zip(actions[1::2], actions[2::2]):
+            # Limit an action to its clause and exclude references to the new variant.
+            original_phrase = re.split(r"[.!?;\n]|\b(?:for|with|to|into)\b", phrase, maxsplit=1)[0]
+            for index, values in enumerate(identifiers):
+                if any(re.search(r"(?<!\w)" + re.escape(value.casefold()) + r"(?!\w)", original_phrase)
+                       for value in values):
+                    roles[index].add("replace" if verb == "swap" else verb)
+        if not any(roles):
             continue
-        _, tagged = item_reference_scope(reference)
-        if tagged == target:
-            where = {key: value for key, value in reference["where"].items() if key != "order_id"}
-            reference = {**reference, "where": where}
-        scoped.append({**reference, "destination": destination})
-    return {**intent, "references": scoped, "item_changes": [changes[index] for index in kept],
-            "unresolved_fields": [path for field in intent.get("unresolved_fields") or []
-                                  if (path := remap(field)) is not None]}, True
+        if ITEM_REJECTION.search(text) or any(len(role) != 1 for role in roles):
+            return intent
+        kept = [index for index, role in enumerate(roles) if operation in role]
+        if not kept or len(kept) == len(changes):
+            return intent
+        # A null replacement means return only if the customer also assigns that role.
+        if any((changes[index].get("replacement") is None) != ("return" in role)
+               for index, role in enumerate(roles)):
+            return intent
+        return project_item_rows(intent, kept)
+    return intent
 
 
 class ReferenceResolver:
@@ -337,6 +399,7 @@ class ReferenceResolver:
     def __init__(self, records, lookup, dialogue, subject_owner, target_order, *, allow_reads=True):
         self.records = records
         self.lookup = lookup
+        self.messages = dialogue
         self.dialogue = " ".join(message["content"] for message in dialogue)
         self.subject_owner = subject_owner
         self.target_order = target_order
@@ -484,6 +547,8 @@ class ReferenceResolver:
         direct_order = None
         if kind and kind != "modify_user_address":
             intent, direct_order = self.scope_order(intent)
+            if direct_order and direct_order == order_id(self.target_order):
+                intent = scope_item_operation(intent, kind, self.messages)
         resolved = deepcopy(intent)
         raw = intent.get("references") or []
         if not isinstance(raw, list):
