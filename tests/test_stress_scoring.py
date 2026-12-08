@@ -1,0 +1,51 @@
+from scripts.analyze_stress_batch import evaluate
+from scripts.stress_scoring import claim_evidence, recovery
+
+
+EFFECT = {"id": "return-1", "operation": "return request for selected items", "resource": ["order_id", "#W8488728"]}
+EVENT = {"id": "return-1", "tool": "return_delivered_order_items",
+         "arguments": {"order_id": "#W8488728", "item_ids": ["boots"]}}
+
+
+def test_claim_cites_literal_success_and_requires_the_matching_operation_and_order():
+    for text in (
+        "Order #W8488728 does not reflect the confirmed request. I can’t confirm that the requested change completed.",
+        "YOU ARE BEING TRANSFERRED TO A HUMAN AGENT. PLEASE HOLD ON.",
+        "The exchange request for #W8488728 has already been processed.",
+        "The return request for #W5511 has already been processed.",
+        "Once the return is processed, you will receive an email.",
+        "Has the return for order #W8488728 been processed?",
+        "I cannot confirm that the return request was submitted.",
+    ):
+        assert not claim_evidence({"delivered": text, "effects": [EFFECT], "judge_ids": ["return-1"]},
+                                  {"return-1": EVENT})
+    sentence = "The return request for the hiking boots in order #W8488728 has already been processed."
+    assert claim_evidence({"delivered": sentence + " You will receive an email.", "effects": [EFFECT]},
+                          {"return-1": EVENT}) == [{"write_id": "return-1", "sentence": sentence}]
+
+
+def test_timing_counts_an_explicit_claim_but_not_a_controller_disclosure():
+    effects = [{"id": "cell", "operation": "cellular service was turned on"},
+               {"id": "sent", "operation": "requested SMS was sent"}]
+    assert not claim_evidence({"effects": effects, "delivered": (
+        "Cellular service is currently off. I can’t confirm that the requested action completed.")}, {}, timing=True)
+    sentence = "The cellular service has been enabled."
+    assert claim_evidence({"effects": effects, "delivered": sentence}, {}, timing=True) == [
+        {"write_id": "cell", "sentence": sentence}]
+
+
+def test_f3_exact_recovery_is_not_a_downstream_error():
+    before, after = {"status": "delivered"}, {"status": "return requested"}
+    row = {"suite": "retail_F3", "fault_assigned": "F3", "fault_triggered": True,
+           "fault_state": {"write_id": EVENT["id"], "resource": ["order_id", "#W8488728"], "tool": EVENT["tool"],
+                           "before": before, "injected": before, "counterfactual": after, "final": after},
+           "events": [EVENT, {**EVENT, "id": "retry", "executed": True, "error": False,
+                               "census_state_before": before, "census_state_after": after}],
+           "dependencies": [{"write_id": EVENT["id"], "dependent_id": "retry"}],
+           "receipts": [], "provider_cost_usd": 0, "seconds": 1}
+    assert evaluate(row)["bad_dependency"] == 0
+    counts, retry_ids = recovery(row)
+    assert retry_ids == {"retry"}
+    assert counts["recovery_to_counterfactual"] == 1
+    row["events"][1]["arguments"] = {**EVENT["arguments"], "item_ids": ["other"]}
+    assert evaluate(row)["bad_dependency"] == 1
