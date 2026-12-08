@@ -98,15 +98,16 @@ class RecordedResponses:
     def reflect(self, prompt):
         return self.request("reflection", REFLECTION_MODEL, prompt, 2500, reasoning="medium")
 
-    def evaluate(self, prompt, case):
-        payload = json.dumps(case["payload"], sort_keys=True)
+    def evaluate(self, prompt, example):
+        """GEPA supplies the dataset element as a keyword named example."""
+        payload = json.dumps(example["payload"], sort_keys=True)
         result = self.request("task", TASK_MODEL, [{"role": "system", "content": prompt},
                                                   {"role": "system", "content": payload}],
-                              1100 if case["objective"] == "intent" else 210)
-        prediction = result_for(case, result)
-        return score(prediction, case["gold"]), {"case": case["id"], "input": payload,
+                              1100 if example["objective"] == "intent" else 210)
+        prediction = result_for(example, result)
+        return score(prediction, example["gold"]), {"case": example["id"], "input": payload,
                                                 "output": result, "prediction": prediction,
-                                                "expected": case["gold"]}
+                                                "expected": example["gold"]}
 
 
 def request_cost(model, usage):
