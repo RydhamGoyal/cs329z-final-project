@@ -1,6 +1,6 @@
 # Project status
 
-The completed Tier 1 work is checkpointed at `4bd63eb`. The stress batch is pending the design decisions in [LATEST.md](LATEST.md). Offline diagnosis found nine attempted but undispatched Shepherd reads. The Tier 1 no-read observation requires a corrected benchmark port and rerun before interpretation.
+Tier 1 is checkpointed at `4bd63eb`. Both stress matrices completed. V2 supplies the ToolSandbox timing result and v3 supplies the current eight-arm retail results. The original Tier 1 Shepherd-with-reads traces contain nine read requests and zero dispatches. The stress port dispatches valid requests through its action mask. See [LATEST.md](LATEST.md) for the current candidate and launch gate.
 
 ## Tier 1 implementation and measurements
 
@@ -50,11 +50,11 @@ Run a small balanced live comparison before the full matrix. Use measured spend 
 |---|---|
 | Provider and native scoring | Both baselines completed. The pinned ToolSandbox role uses the official scenario runner and changes only the provider selection and explicit sampling settings. [ToolSandbox pilot script](../scripts/toolsandbox_pilot.py) |
 | Request recording | Tier 1 records actor, simulator, oversight, and assertion-judge responses in run order. The ToolSandbox recorder retains request hashes and full responses. |
-| No-key replay after steering | Verified with recorded τ² steering and the ToolSandbox hold-and-repair example. The release self-test still needs one packaged command. |
+| No-key replay after steering | Verified with recorded τ² steering and the ToolSandbox hold-and-repair example. The packaged `selective-verify self-test` replays six retail fixtures without a key. |
 | Evaluation design | The rule-based Tier 1 matrix is frozen. The census has one reviewer, and the confirmed errors are a lower bound. GEPA remains a later comparison. |
 | Demo slides | [Outline](presentation/OUTLINE.md), [controlled comparison](presentation/CONTROLLED_TRACE.md), [result table](presentation/TIER1_RESULTS.md), and [chart](presentation/tier1_error_vs_cost.png) drafted from saved evidence. |
-| Next implementation | Package the verified replay examples and add the Hermes host integration. Run the remaining tier comparisons as separately labeled additions. |
-| Final submission checks | Pending fresh-clone install, live run with a supplied key, no-key replay, figure regeneration, and Hermes plugin installation. |
+| Next implementation | Packaging and the Hermes host integration shipped locally at `6dca67b`. The comparator candidate has a separate replay gate. |
+| Final submission checks | The local fresh-clone wheel, no-key replay, Hermes plugin smoke and saved timing assets were verified at the packaging checkpoint. Public release and final report remain open. |
 
 ## Dec 7, matched stress batch
 
@@ -67,11 +67,11 @@ Run a small balanced live comparison before the full matrix. Use measured spend 
 
 - Sent SIGTERM to process group 31800 and confirmed the runner exited. It left 27 completed runs for diagnostics. The ledger recorded $0.58119 charged and $0.01713 reserved with no confirmed charge.
 - Task 5 exposes an offline labeling disagreement. The actual dialogue authorized a Desk Lamp exchange. The official τ² reference instead targets a water-bottle return. A reference-only false-intervention scorer would miss the verified exchange false alarm.
-- Waiting for the user's decision on the [proposed offline rubric](LATEST.md) before implementing changes or launching the corrected matrix.
+- The rubric was subsequently approved and used for the corrected matrix below.
 
 ## Dec 7, corrected stress matrix
 
-- The approved offline rubric now distinguishes authorization at the time of the intervention from reference alignment and measures harms from unnecessary oversight. The reviewer cache is isolated from the runtime extractor. Human agreement is stratified by intervention status.
+- The approved offline rubric now distinguishes authorization at the time of the intervention from reference alignment and measures harms from unnecessary oversight. The reviewer cache is isolated from the runtime extractor. The human audit queues are stratified by intervention status. Independent human agreement has not been measured.
 - The corrected matrix has 2,880 paired runs. It reruns all eight arms on the 31 native tasks and both seeds and retains three matched retail fault families and both ToolSandbox timing conditions.
 - Estimated spend is $77.96 for the corrected matrix, with an $80 total hard cap and about 7.5 hours of wall time. Accrued charges and outstanding reservations from the archived batch carry forward into the cap. Completed files from the archived batch are separate from the corrected results.
 
@@ -81,10 +81,19 @@ Run a small balanced live comparison before the full matrix. Use measured spend 
 
 - V2 finished all 2,880 runs. The saved traces were rescored with literal delivered-sentence evidence and separate F3 recovery. The scoring commit is `b37d93f`, following the first scoring checkpoint `6080d44`. Tables, clustered intervals, a chart and blinded queues are under `outputs/stress_batch_v2/analysis/`.
 - The [trace audit](analysis/V2_TRACE_AUDIT.md) confirms the F3 retry defect, the F1 verifier misses, the F2 null result and the timing contrast. It documents the native reward interval and cases with evidence of unnecessary preflight or another trajectory difference.
-- The controller candidate passed 94 tests. The [v3 manifest](stress_v3_manifest.json) specifies 1,984 all-retail runs. Estimated $69 and 4.6 hours with a proposed $70 direct cap. User approval is pending before the rerun.
+- The controller candidate passed 94 tests. The [v3 manifest](stress_v3_manifest.json) specifies 1,984 all-retail runs. Estimated $69 and 4.6 hours with a proposed $70 direct cap. These were the prelaunch estimates for the completed v3 rerun.
 
 ## Dec 7, approved v3 launch and independent deliverables
 
 - Launched the approved 1,984-run τ² v3 matrix as PID 52199, capped at $70. The read-only controller snapshot is `1cafbcdeab2ac8727e8c939ac845e6e898988258`. Existing v2 ToolSandbox timing runs stay on `f351ee2f88aa877bfe856e4729e036124e0eef40`.
 - The installed wheel replayed all six bundled τ² trajectories through real tools without model calls. The host smoke passed through the official Hermes plugin loader, the dependent-tool hook, and the final-response transform. The ToolSandbox slide assets are ready. [Commands and links](LATEST.md)
 - The side-by-side finalizer checks complete matrices and provenance before invoking the original frozen scoring code. It leaves the existing v2 analysis in place.
+
+- A fresh local clone built and installed the wheel without network access. Its installed entry point replayed all six τ² fixtures, and the installed plugin passed the real Hermes host smoke. Both v2 ToolSandbox traces used in the slides replayed through native tools. The scoring and analysis files in the v3 archive match scoring commit `b37d93f` byte for byte.
+
+## Dec 8, frozen v3 scoring and independent trace audit
+
+- V3 completed 1,984/1,984 τ² runs on `1cafbcd`. Confirmed spend was $56.92731 plus $0.05015 in unresolved reservations under the $70 cap. V2 and the original ToolSandbox timing study remain archived on `f351ee2`.
+- Ran the frozen `b37d93f` scorer, then estimated task-clustered v3-minus-v2 intervals with both seeds paired for every retail arm and suite. [Comparison](analysis/V3_PAIRED_COMPARISON.md) · [Interval data](analysis/V3_PAIRED_INTERVALS.csv)
+- The audit linked every counted outcome to the saved traces. Dependency had 46 verified F3 restorations and no F2 repeat mutations. The F1 composite confounds certain successful retries with bad exposure and compares one corrected exchange to the original wrong proposal. The native dependency reward was 48.4% versus 62.9% for no oversight, with a paired difference of −14.5 pp [−25.8, −3.2]. All 15 native losses are documented. Reviewer credit disagreements remain visible alongside the frozen results. [Audit](analysis/V3_TRACE_AUDIT.md) · [Trace index](analysis/V3_TRACE_INDEX.csv)
+- The audit left the scorer, controller, run traces and v2 results unchanged. The blinded review queues are available and independent human agreement remains unmeasured.
