@@ -195,7 +195,7 @@ def normalized_reference(reference, destination):
     if source == "profile" and destination in PAYMENT_FIELDS:
         if field in PAYMENT_SOURCES and isinstance(where, (dict, type(None))):
             where = where or {}
-            if where.get("payment_source") in {None, field}:
+            if where.get("payment_source") in (None, field):
                 where["payment_source"] = field
                 field = "payment_method"
         elif re.fullmatch(r"(?:credit_card|paypal|gift_card)_\d+", field) and isinstance(where, (dict, type(None))):
@@ -453,7 +453,34 @@ class ReferenceResolver:
         strings = [part.casefold() for part in parts if isinstance(part, str) and part]
         return bool(strings) and all(part in self.dialogue.casefold() for part in strings)
 
-    def hydrate(self, intent, kind=None):
+    def redundant_payment_reference(self, intent, reference):
+        destination = reference["destination"]
+        source = reference.get("source_type")
+        field = reference.get("field")
+        where = reference.get("where") or {}
+        if (destination not in PAYMENT_FIELDS or not isinstance(where, dict)
+                or intent.get("authorization") != "confirmed" or where.get("other")):
+            return False
+        explicit_order = requested_id(reference.get("source_id") if source == "order" else where.get("order_id"),
+                                       "order")
+        if explicit_order and explicit_order != self.target_order:
+            return False
+        payment = intent.get("payment_method_id")
+        if (isinstance(payment, str) and re.fullmatch(r"(?:credit_card|paypal|gift_card)_\d+", payment)
+                and self.direct_value_visible(intent, payment)):
+            return (where.get("method_id") in (None, payment)
+                    and where.get("last_four") in (None, intent.get("card_last_four")))
+        if (source == "order" and intent.get("payment_source") == "original"
+                and field in ("payment_method", "payment_method_id", "payment_source", "original_payment")):
+            return not where.get("last_four") and not where.get("method_id")
+        suffix = intent.get("card_last_four")
+        if destination != "card_last_four" or not isinstance(suffix, (str, int)):
+            return False
+        match = re.search(r"(?:end(?:s|ing)? in|last (?:four|4))\s*" + re.escape(str(suffix)) + r"\b",
+                          self.dialogue, re.IGNORECASE)
+        return bool(match) and where.get("last_four") in (None, suffix, str(suffix))
+
+    def hydrate(self, intent, kind=None, *, target_observation=None):
         direct_order = None
         if kind and kind != "modify_user_address":
             intent, direct_order = self.scope_order(intent)
@@ -463,6 +490,13 @@ class ReferenceResolver:
             raw = [raw]
         missing = []
         verified = set()
+        if kind == "modify_user_address" and not intent.get("user_id") and target_observation:
+            name = target_observation.get("name") or {}
+            full_name = " ".join(name.get(part, "") for part in ("first_name", "last_name")).strip()
+            profile_name = intent.get("profile_name")
+            if (full_name and not differs(full_name, profile_name)
+                    and self.direct_value_visible(intent, profile_name)):
+                verified.add("user_id")
         for reference in raw:
             if not isinstance(reference, dict):
                 self.issues.append({"destination": None, "reason": "malformed reference"})
@@ -485,10 +519,7 @@ class ReferenceResolver:
                     or (source == "order" and field == "order_id" and explicit_reference == direct_order))):
                 verified.add(destination)
                 continue
-            if (kind and destination == "payment_source" and intent.get("payment_source") == "original"
-                    and source == "order" and field == "payment_method" and isinstance(filters, dict)
-                    and requested_id(reference.get("source_id"), source) in {None, self.target_order}):
-                # The comparator can resolve the confirmed original alias from the order's payment history.
+            if kind and self.redundant_payment_reference(intent, reference):
                 verified.add(destination)
                 continue
             if (not isinstance(destination, str) or not isinstance(source, str) or not isinstance(field, str)

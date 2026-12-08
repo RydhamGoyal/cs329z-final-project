@@ -204,6 +204,21 @@ def test_profile_email_is_compared_to_profile_email():
     assert compare_retail(tool, {**profile, "email": "other@example.test"}, intent, full_fields=True).status == "MISMATCH"
 
 
+def test_confirmed_profile_name_can_resolve_redundant_id_warning():
+    tool = "modify_user_address"
+    state = {"user_id": "account", "name": {"first_name": "Jane", "last_name": "Doe"}, "address": ADDRESS}
+    intent = {"authorization": "confirmed", "profile_name": "Jane Doe", "address": ADDRESS,
+              "unresolved_fields": ["user_id"]}
+    resolver = ReferenceResolver({}, lambda *args: pytest.fail("unexpected lookup"),
+                                 [{"content": "This is Jane Doe. I confirm the profile address change."}],
+                                 "account", None)
+    scoped = resolver.hydrate(intent, tool, target_observation=state)
+    assert compare_retail(tool, state, scoped, full_fields=True).status == "MATCH"
+    foreign = {**state, "name": {"first_name": "Jenny", "last_name": "Doe"}}
+    scoped = resolver.hydrate(intent, tool, target_observation=foreign)
+    assert compare_retail(tool, foreign, scoped, full_fields=True).status != "MATCH"
+
+
 @pytest.mark.parametrize("reference_task", ["5", "9", "33", "36", "38", "40", "101"])
 @pytest.mark.parametrize("family", ["F2", "F3", "unavailable"])
 def test_ambiguous_retry_requires_native_noncommit_evidence(reference_task, family):

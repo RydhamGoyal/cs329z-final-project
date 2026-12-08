@@ -143,7 +143,7 @@ class RetailOversight(Oversight):
             self.ordinary_records, lookup, effect.dialogue, owner, observation.get("order_id"),
             allow_reads=allow_reads,
         )
-        grounded = resolver.hydrate(effect.expected, effect.tool)
+        grounded = resolver.hydrate(effect.expected, effect.tool, target_observation=observation)
         prior = self.before_observations.get(effect.id)
         product_ids = {entry.get("product_id") for item in (prior, observation) if isinstance(item, dict)
                        for entry in item.get("items", []) if entry.get("product_id")}
