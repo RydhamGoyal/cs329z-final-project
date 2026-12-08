@@ -353,17 +353,23 @@ ASSENT = re.compile(r"^\s*(?:yes\b|(?:please )?(?:go ahead|proceed)\b|that(?:'s|
 ORDER_TOKEN = re.compile(r"(?<!\w)#?W\d+(?!\w)", re.IGNORECASE)
 
 
-def customer_statements(dialogue):
+def customer_statements(dialogue, *, include_assent=False):
     """Latest customer wording first, including a proposal they explicitly accepted."""
     for index in range(len(dialogue) - 1, -1, -1):
         message = dialogue[index]
         if message.get("role") != "user":
             continue
         text = message["content"]
-        yield text
         if (index and ASSENT.search(text) and not CORRECTION.search(text)
                 and dialogue[index - 1].get("role") == "assistant"):
-            yield dialogue[index - 1]["content"]
+            proposal = dialogue[index - 1]["content"]
+            if include_assent:
+                yield text + "\n" + proposal
+            else:
+                yield text
+                yield proposal
+        else:
+            yield text
 
 
 def scope_item_operation(intent, kind, dialogue):
@@ -388,7 +394,7 @@ def scope_item_operation(intent, kind, dialogue):
         roles = [set() for _ in changes]
         for verb, phrase in zip(actions[1::2], actions[2::2]):
             # Limit an action to its clause and exclude references to the new variant.
-            original_phrase = re.split(r"[.!?;\n]|\b(?:for|with|to|into)\b", phrase, maxsplit=1)[0]
+            original_phrase = re.split(r"[.!?;]|\n\s*\n|\b(?:for|with|to|into)\b", phrase, maxsplit=1)[0]
             for index, values in enumerate(identifiers):
                 if any(re.search(r"(?<!\w)" + re.escape(value.casefold()) + r"(?!\w)", original_phrase)
                        for value in values):
@@ -501,24 +507,23 @@ class ReferenceResolver:
 
     def scope_order(self, intent):
         if not self.target_order or intent.get("authorization") != "confirmed":
-            return intent, None
+            return intent, None, False
         target = order_id(self.target_order)
         direct = self.direct_order(intent)
         if direct == target:
             scoped, _ = scope_item_rows(intent, target)
-            return scoped, target
+            return scoped, target, False
         if direct:
-            for statement in customer_statements(self.messages):
+            for statement in customer_statements(self.messages, include_assent=True):
                 mentioned = {order_id(value) for value in ORDER_TOKEN.findall(statement)}
                 if mentioned:
                     if target in mentioned and (direct in mentioned or mentioned == {target}):
-                        unresolved = [*(intent.get("unresolved_fields") or []), "order_id"]
-                        return {**intent, "unresolved_fields": unresolved}, None
+                        return intent, None, True
                     break
-            return intent, direct
+            return intent, direct, False
         references = intent.get("references")
         if not isinstance(references, list) or not self.order_in_dialogue(target):
-            return intent, None
+            return intent, None, False
         explicit_targets = {
             requested_id(reference.get("source_id") or (reference.get("where") or {}).get("order_id"), "order")
             for reference in references if isinstance(reference, dict)
@@ -528,8 +533,8 @@ class ReferenceResolver:
         }
         scoped, item_target = scope_item_rows(intent, target)
         if target in explicit_targets or item_target:
-            return {**scoped, "order_id": target}, target
-        return intent, None
+            return {**scoped, "order_id": target}, target, False
+        return intent, None, False
 
     def direct_value_visible(self, intent, value):
         if not isinstance(value, (dict, str)) or intent.get("authorization") != "confirmed":
@@ -567,15 +572,18 @@ class ReferenceResolver:
 
     def hydrate(self, intent, kind=None, *, target_observation=None):
         direct_order = None
+        competing_order = False
         if kind and kind != "modify_user_address":
-            intent, direct_order = self.scope_order(intent)
+            intent, direct_order, competing_order = self.scope_order(intent)
             if direct_order and direct_order == order_id(self.target_order):
                 intent = scope_item_operation(intent, kind, self.messages)
         resolved = deepcopy(intent)
         raw = intent.get("references") or []
         if not isinstance(raw, list):
             raw = [raw]
-        missing = []
+        missing = ["order_id"] if competing_order else []
+        if competing_order:
+            self.issues.append({"destination": "order_id", "reason": "competing orders in the confirmed request"})
         verified = set()
         if kind == "modify_user_address" and not intent.get("user_id") and target_observation:
             name = target_observation.get("name") or {}
@@ -595,6 +603,8 @@ class ReferenceResolver:
                 continue
             reference = normalized_reference(reference, destination)
             destination = reference["destination"]
+            if competing_order and destination == "order_id":
+                continue
             source = reference.get("source_type")
             field = reference.get("field")
             filters = reference.get("where") or {}
