@@ -329,7 +329,7 @@ def compare_retail(kind, state, intent, *, full_fields=False):
     payment_id = intent.get("payment_method_id")
     payment_source = intent.get("payment_source")
     require_payment = kind == "modify_pending_order_payment" or (
-        kind.startswith(("return_", "exchange_")) and (payment_id or payment_source))
+        kind.startswith(("return_", "exchange_")) and (full_fields or payment_id or payment_source))
     if full_fields and kind == "modify_pending_order_items" and (payment_id or payment_source):
         require_payment = True
     if require_payment:

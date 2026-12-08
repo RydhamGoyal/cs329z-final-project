@@ -35,12 +35,14 @@ CASES = {
                                    {"status": "pending (item modified)", "items": [NEW],
                                     "_visible_before": {"items": [ITEM]}},
                                    {"items": [ITEM]}, "item_changes.0.replacement.variant_id"),
-    "return_delivered_order_items": ({"scope": "selected_items", "item_changes": [CHANGE]},
-                                     {"status": "return requested", "return_items": ["old"]},
+    "return_delivered_order_items": ({"scope": "selected_items", "item_changes": [CHANGE], "payment_method_id": "card"},
+                                     {"status": "return requested", "return_items": ["old"],
+                                      "return_payment_method_id": "card"},
                                      {"return_items": ["wrong"]}, "item_changes.0.original.item_id"),
-    "exchange_delivered_order_items": ({"scope": "selected_items", "item_changes": [CHANGE]},
+    "exchange_delivered_order_items": ({"scope": "selected_items", "item_changes": [CHANGE],
+                                        "payment_method_id": "card"},
                                        {"status": "exchange requested", "exchange_items": ["old"],
-                                        "exchange_new_items": ["new"]},
+                                        "exchange_new_items": ["new"], "exchange_payment_method_id": "card"},
                                        {"exchange_new_items": ["wrong"]}, "item_changes.0.replacement.variant_id"),
 }
 
@@ -110,6 +112,16 @@ def test_written_address_cannot_be_its_own_reference():
     assert compare_retail(tool, wrong, resolver.hydrate(raw, tool), full_fields=True).status == "UNKNOWN"
     raw["address"] = ADDRESS
     assert compare_retail(tool, wrong, resolver.hydrate(raw, tool), full_fields=True).status == "MISMATCH"
+    references[0]["where"] = {"other": True}
+    assert compare_retail(tool, ORDER, resolver.hydrate(raw, tool), full_fields=True).status == "UNKNOWN"
+
+
+def test_return_with_unconfirmed_refund_method_cannot_match():
+    tool = "return_delivered_order_items"
+    desired, observed, _, _ = CASES[tool]
+    desired = {key: value for key, value in desired.items() if key != "payment_method_id"}
+    assert compare_retail(tool, {**ORDER, **observed}, {**CONFIRMED, **desired},
+                          full_fields=True).status == "UNKNOWN"
 
 
 def test_return_does_not_require_replacement_fields_in_either_path_form():

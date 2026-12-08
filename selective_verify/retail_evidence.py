@@ -393,6 +393,12 @@ class ReferenceResolver:
             direct = field_value(resolved, destination)
             record = None
             circular = self_projection(kind, reference, self.target_order, self.subject_owner)
+            if circular and source == "order" and isinstance(filters, dict) and filters.get("other"):
+                # The source ID contradicts the other-order selector. The target's address
+                # cannot certify the copy, even if the actor repeated it in a proposal.
+                self.issues.append({"destination": raw_destination, "reason": "source contradicts other-order selector"})
+                missing.append(destination)
+                continue
             if not circular:
                 record = self.select(reference)
                 circular = self_projection(kind, reference, self.target_order, self.subject_owner, record)
@@ -422,6 +428,9 @@ class ReferenceResolver:
                     continue
                 if field in PAYMENT_FIELDS:
                     if (resolved.get("payment_method_id") or resolved.get("payment_source") == "original"
+                            or (field == "card_last_four" and not resolved.get(field)
+                                and not re.search(r"(?:end(?:s|ing)? in|last (?:four|4))\s*\d",
+                                                  self.dialogue, re.IGNORECASE))
                             or (field != "card_last_four" and resolved.get("payment_source"))
                             or (kind != "modify_pending_order_payment" and raw_field == field
                                 and not any(resolved.get(key) for key in PAYMENT_FIELDS))):
