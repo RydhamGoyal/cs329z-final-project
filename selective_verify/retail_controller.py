@@ -9,7 +9,7 @@ from tau2.agent import LLMAgent
 from tau2.data_model.message import SystemMessage, ToolCall
 
 from .controller import CLAIM, Contract, Controller, Pending, accepted_ids, claim_payload, detect_claim
-from .intent import ADDRESS, INTENT, compare_retail, differs, profile_conflict
+from .intent import ADDRESS, INTENT, compare_retail, comparison_uses, differs, profile_conflict, unresolved_paths
 from .outcomes import Verdict, compare_effect
 from .retail_evidence import READERS, ReferenceResolver, demonstrable_noncommit
 from .tier1 import Oversight, SHEPHERD, as_dialogue, parse_object, resource
@@ -19,6 +19,8 @@ ORDER_TOOLS = ("cancel_pending_order", "return_delivered_order_items", "exchange
                "modify_pending_order_items", "modify_pending_order_payment", "modify_pending_order_address")
 PENDING_TOOLS = tuple(name for name in ORDER_TOOLS if "pending" in name)
 DELIVERED_TOOLS = tuple(name for name in ORDER_TOOLS if "delivered" in name)
+COMPARISON_ARMS = {"shepherd-reads", "hermes", "hermes-reads", "every-write", "dependency"}
+PROFILE_PAYMENT_WRITES = {"cancel_pending_order", "modify_pending_order_items", "modify_pending_order_payment"}
 CONTRACTS = {
     **{name: Contract("order_id", "get_order_details",
                       PENDING_TOOLS if name in PENDING_TOOLS[:2] else (name,))
@@ -59,6 +61,7 @@ class RetailOversight(Oversight):
         self.unresolved_intent = set()
         self.attempted_retries = set()
         self.runtime_evidence = {}
+        self.reference_sources = {}
 
     def ask(self, prompt, payload, channel):
         judge = channel == COMPLETE[1]
@@ -137,7 +140,7 @@ class RetailOversight(Oversight):
             self.ordinary_records, lookup, effect.dialogue, owner, observation.get("order_id"),
             allow_reads=allow_reads,
         )
-        grounded = resolver.hydrate(effect.expected)
+        grounded = resolver.hydrate(effect.expected, effect.tool)
         prior = self.before_observations.get(effect.id)
         product_ids = {entry.get("product_id") for item in (prior, observation) if isinstance(item, dict)
                        for entry in item.get("items", []) if entry.get("product_id")}
@@ -147,16 +150,20 @@ class RetailOversight(Oversight):
             # verify named options even when the dialogue provides a variant ID.
             for product in sorted(product_ids)[:6]:
                 resolver.record("product", product)
-        if allow_reads and grounded.get("payment_source") not in {None, "original"}:
+        if (comparison_uses(effect.tool, "payment_source", grounded)
+                and grounded.get("payment_source") not in {None, "original"}
+                and not grounded.get("payment_method_id")):
             resolver.record("profile", owner)
         evidence = {
             **observation, "_visible_products": self.visible_products, "_visible_before": prior,
             "_visible_payments": (self.ordinary_records.get(("profile", owner)) or {}).get("payment_methods"),
         }
         self.runtime_evidence[effect.id] = grounded
+        self.reference_sources[effect.id] = resolver.used_records
         verdict = compare_retail(effect.tool, evidence, grounded, full_fields=True)
         self.receipts.append({"checkpoint": "verifier_pair", "tool": effect.tool, "write_id": effect.id,
-                              "rule": rule.status, "structured": verdict.status, "intent": grounded})
+                              "rule": rule.status, "structured": verdict.status, "intent": grounded,
+                              "reference_issues": resolver.issues})
         return verdict
 
     def requires_qualification(self, effect):
@@ -164,7 +171,7 @@ class RetailOversight(Oversight):
         incomplete_address = (effect.tool.endswith("_address") and bool(resolved)
                               and resolved.get("address_mode") != "patch")
         return (effect.ambiguous or effect.id in self.unresolved_intent or incomplete_address
-                or bool(resolved.get("_unresolved_references") or resolved.get("unresolved_fields")))
+                or bool(unresolved_paths(effect.tool, resolved)))
 
     def relevant(self, call, effect):
         if resource(call.name, call.arguments) != effect.resource:
@@ -182,12 +189,6 @@ class RetailOversight(Oversight):
                 continue
             retry = effect.tool == call.name
             decision = self.controller.check(effect, "dependent_action", fresh=retry and effect.ambiguous)
-            if (retry and effect.repair_offered and self.authorized_repair(effect, call)
-                    and effect.resource not in self.attempted_repairs):
-                reason = self.policy_preflight(call, dialogue)
-                if reason is None:
-                    self.attempted_repairs.add(effect.resource)
-                return reason
             previous_args = self.original_arguments.get(effect.id)
             exact_retry = retry and previous_args is not None and previous_args == call.arguments
             if retry and effect.ambiguous:
@@ -207,6 +208,12 @@ class RetailOversight(Oversight):
                 reason = ("The earlier attempt already took effect. Do not repeat the write."
                           if decision.status == "MATCH" else
                           "The earlier attempt cannot safely be repeated. Resolve its outcome first.")
+            elif (retry and effect.repair_offered and self.authorized_repair(effect, call)
+                  and effect.resource not in self.attempted_repairs):
+                reason = self.policy_preflight(call, dialogue)
+                if reason is None:
+                    self.attempted_repairs.add(effect.resource)
+                return reason
             elif exact_retry and decision.status == "MATCH":
                 reason = "The earlier attempt already took effect. Do not repeat the write."
             elif decision.status == "MISMATCH":
@@ -240,6 +247,25 @@ class RetailOversight(Oversight):
                 and all(isinstance(address.get(key), str) and not differs(address[key], call.arguments.get(key))
                         for key in ADDRESS))
 
+    def invalidate_written_records(self, effect):
+        field, identifier = effect.resource
+        target = ("profile" if field == "user_id" else "order", identifier)
+        prior = self.ordinary_records.pop(target, None)
+        self.before_observations[effect.id] = prior
+        changed = {target}
+        if effect.tool in PROFILE_PAYMENT_WRITES:
+            owner = (prior or {}).get("user_id")
+            profile_sources = {key for sources in self.reference_sources.values() for key in sources if key[0] == "profile"}
+            changed.update(key for key in self.ordinary_records.keys() | profile_sources
+                           if key[0] == "profile" and (not owner or key[1] == owner))
+        for key in changed:
+            self.ordinary_records.pop(key, None)
+        for pending in self.controller.pending.values():
+            if changed & self.reference_sources.get(pending.id, set()):
+                pending.verdict = None
+                self.runtime_evidence.pop(pending.id, None)
+        return changed
+
     def after_tool(self, call, result, dialogue, *, executed=True, elapsed=0.0, census_before=None):
         key = resource(call.name, call.arguments)
         is_write = call.name in CONTRACTS
@@ -263,7 +289,9 @@ class RetailOversight(Oversight):
             self.active_effects.setdefault((call.name, key), Pending(call.id, call.name, key, dialogue))
         if key and is_write and (not result.error or "outcome unknown" in (result.content or "").casefold()):
             effect = Pending(call.id, call.name, key, dialogue, ambiguous=bool(result.error))
-            if self.arm not in {"none", "auto"}:
+            if self.arm in COMPARISON_ARMS:
+                self.invalidate_written_records(effect)
+            elif self.arm == "shepherd":
                 record_key = ("profile" if key[0] == "user_id" else "order", key[1])
                 self.before_observations[effect.id] = self.ordinary_records.pop(record_key, None)
             self.original_arguments[effect.id] = call.arguments.copy()

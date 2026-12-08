@@ -1,8 +1,9 @@
 """Ground retail references and non-commit decisions in ordinary observations."""
 
 from copy import deepcopy
+import re
 
-from .intent import ADDRESS, differs, options_match
+from .intent import ADDRESS, PAYMENT_FIELDS, comparison_uses, differs, field_path, options_match
 
 
 READERS = {
@@ -14,12 +15,14 @@ READERS = {
 REFERENCE_FIELDS = {
     "order": {"address", "order_id", "user_id", "cancel_reason", "original_payment", "latest_payment",
               "item", "items", "return_items", "exchange_items", "variant"},
-    "profile": {"address", "user_id", "payment_method"},
+    "profile": {"address", "user_id", "payment_method", "name"},
     "product": {"variant", "item"},
     "item": {"variant", "item"},
 }
-ROOTS = {"address", "order_id", "user_id", "payment_method_id", "cancel_reason", "item_changes"}
+ROOTS = {"address", "order_id", "user_id", "profile_name", "payment_method_id", "cancel_reason", "item_changes"}
 WHOLE_ITEM = {"original", "replacement"}
+ORDER_FILTERS = {"other", "city", "state", "zip", "order_id", "contains_product"}
+ITEM_FILTERS = {"item_id", "item_name", "options"}
 STATUS_BEFORE = {
     "cancel_pending_order": "pending",
     "return_delivered_order_items": "delivered",
@@ -36,11 +39,11 @@ def demonstrable_noncommit(tool, observed, previous, arguments):
         if observed.get("status") != STATUS_BEFORE[tool]:
             return False
         if tool == "cancel_pending_order":
-            return not observed.get("cancel_reason")
+            return "cancel_reason" in observed and not observed["cancel_reason"]
         if tool == "return_delivered_order_items":
-            return not observed.get("return_items") and not observed.get("return_payment_method_id")
+            return all(field in observed and not observed[field] for field in ("return_items", "return_payment_method_id"))
         if tool == "exchange_delivered_order_items":
-            return not any(observed.get(field) for field in (
+            return all(field in observed and not observed[field] for field in (
                 "exchange_items", "exchange_new_items", "exchange_payment_method_id"))
         # The native item change always makes this status transition, and
         # the original variants must still be present with their quantities.
@@ -111,14 +114,22 @@ def project(reference, record):
                    if (not filters.get("payment_source") or details.get("source") == filters["payment_source"])
                    and (not filters.get("last_four") or details.get("last_four") == str(filters["last_four"]))]
         return methods[0] if len(methods) == 1 else None
+    if field == "name":
+        name = record.get("name") or {}
+        return " ".join(name.get(part, "") for part in ("first_name", "last_name")).strip() or None
+    if field == "address" and reference["destination"].startswith("address."):
+        return (record.get("address") or {}).get(reference["destination"].split(".")[1])
     if field in {"item", "variant", "items", "return_items", "exchange_items"}:
         items = selected_rows(reference, record)
         parts = reference["destination"].split(".")
         if field in {"items", "return_items", "exchange_items"} and parts == ["item_changes"]:
             return [{"original": item_projection(item, "original"), "replacement": None, "quantity": 1}
                     for item in items] or None
-        if len(items) == 1 and len(parts) == 3:
-            return item_projection(items[0], parts[-1])
+        if len(items) == 1 and len(parts) >= 3 and parts[2] in WHOLE_ITEM:
+            value = item_projection(items[0], parts[2])
+            for key in parts[3:]:
+                value = value.get(key) if isinstance(value, dict) else None
+            return value
         return None
     return record.get(field)
 
@@ -129,16 +140,120 @@ def put_value(intent, path, value):
         return False
     if len(parts) == 1:
         target, key = intent, path
-    elif parts[0] == "item_changes" and len(parts) == 3 and parts[1].isdigit() and parts[2] in WHOLE_ITEM:
+    elif parts[0] == "address" and len(parts) == 2 and parts[1] in ADDRESS:
+        if intent.get("address") is None:
+            intent["address"] = {}
+        target, key = intent["address"], parts[1]
+    elif parts[0] == "item_changes" and len(parts) >= 3 and parts[1].isdigit() and parts[2] in WHOLE_ITEM:
         values = intent.get("item_changes")
         index = int(parts[1])
         if not isinstance(values, list) or index >= len(values) or not isinstance(values[index], dict):
             return False
         target, key = values[index], parts[2]
+        if len(parts) > 3:
+            if target.get(key) is None:
+                target[key] = {}
+            target, key = target[key], parts[3]
+            if len(parts) == 5 and key == "options" and isinstance(target, dict):
+                target, key = target.setdefault(key, {}), parts[4]
+            elif len(parts) > 4:
+                return False
     else:
+        return False
+    if not isinstance(target, dict):
         return False
     target[key] = value
     return True
+
+
+def field_value(intent, path):
+    value = intent
+    for key in path.split("."):
+        if isinstance(value, dict):
+            value = value.get(key)
+        elif isinstance(value, list) and key.isdigit() and int(key) < len(value):
+            value = value[int(key)]
+        else:
+            return None
+    return value
+
+
+def normalized_reference(reference, destination):
+    source, field = reference.get("source_type"), reference.get("field")
+    if not isinstance(field, str):
+        return {**reference, "destination": destination}
+    if field in {"shipping_address", "default_address"}:
+        field = "address"
+    if source == "profile" and field == "payment_method_id":
+        field = "payment_method"
+    if source == "item" and field in {"item_id", "variant_id", "options", "name", "product_name"}:
+        field = "item"
+    if field in {"original_payment", "latest_payment", "payment_method"} and destination in PAYMENT_FIELDS:
+        destination = "payment_method_id"
+    return {**reference, "destination": destination, "field": field}
+
+
+def reference_supplies(destination, field):
+    root = destination.split(".")[0]
+    fields = {
+        "address": {"address"}, "order_id": {"order_id"}, "user_id": {"user_id"},
+        "profile_name": {"name"}, "cancel_reason": {"cancel_reason"},
+        "payment_method_id": {"original_payment", "latest_payment", "payment_method"},
+        "item_changes": {"item", "variant", "items", "return_items", "exchange_items"},
+    }
+    return field in fields.get(root, set())
+
+
+def allowed_filters(source, field):
+    if field in {"item", "variant", "items", "return_items", "exchange_items"}:
+        return ITEM_FILTERS | (ORDER_FILTERS if source == "order" else set())
+    if source == "order":
+        return ORDER_FILTERS
+    if field == "payment_method":
+        return {"payment_source", "last_four"}
+    if source == "profile":
+        return {"zip"}
+    return set()
+
+
+def matching_order(record, filters, target):
+    address = record.get("address") or {}
+    return (not (filters.get("other") and record.get("order_id") == target)
+            and (not filters.get("order_id") or order_id(filters["order_id"]) == record.get("order_id"))
+            and all(not filters.get(key) or not differs(address.get(key), filters[key])
+                    for key in ("city", "state", "zip"))
+            and (not filters.get("contains_product") or any(
+                not differs(row.get("name"), filters["contains_product"]) for row in record.get("items", []))))
+
+
+def self_projection(kind, reference, target_order, owner, record=None):
+    """A write's own output cannot supply the expected value of its changed fields."""
+    source, field = reference["source_type"], reference["field"]
+    if source == "profile":
+        return kind == "modify_user_address" and field == "address" and (
+            not reference.get("source_id") or reference["source_id"] == owner)
+    if source != "order" or not target_order:
+        return False
+    identifier = (record or {}).get("order_id") or requested_id(reference.get("source_id"), source)
+    changed = {
+        "modify_pending_order_address": {"address"},
+        "cancel_pending_order": {"cancel_reason"},
+        "modify_pending_order_payment": {"latest_payment"},
+        "modify_pending_order_items": {"item", "items", "variant", "latest_payment"},
+        "return_delivered_order_items": {"return_items"},
+        "exchange_delivered_order_items": {"exchange_items"},
+    }
+    return identifier == target_order and field in changed.get(kind, set())
+
+
+def conflict(direct, resolved):
+    if direct is None or resolved is None:
+        return False
+    if isinstance(direct, dict) and isinstance(resolved, dict):
+        return any(conflict(direct[key], resolved[key]) for key in direct.keys() & resolved.keys())
+    if isinstance(direct, list) and isinstance(resolved, list):
+        return len(direct) != len(resolved) or any(conflict(a, b) for a, b in zip(direct, resolved))
+    return differs(direct, resolved)
 
 
 class ReferenceResolver:
@@ -152,10 +267,13 @@ class ReferenceResolver:
         self.target_order = target_order
         self.allow_reads = allow_reads
         self.remaining = 6
+        self.used_records = set()
+        self.issues = []
 
     def record(self, source, identifier):
         if not identifier:
             return None
+        self.used_records.add((source, identifier))
         if (source, identifier) in self.records:
             return self.records[(source, identifier)]
         if not self.allow_reads or self.remaining <= 0:
@@ -174,17 +292,24 @@ class ReferenceResolver:
         if source == "profile":
             if identifier and identifier != self.subject_owner:
                 return None
-            return self.record(source, self.subject_owner)
+            record = self.record(source, self.subject_owner)
+            if where.get("zip") and differs(((record or {}).get("address") or {}).get("zip"), where["zip"]):
+                return None
+            return record
         if source in {"product", "item"}:
             if not identifier or ((source, identifier) not in self.records and identifier not in self.dialogue):
                 return None
             return self.record(source, identifier)
-        profile = self.record("profile", self.subject_owner)
-        owned = set((profile or {}).get("orders") or [])
-        owned.update(key for (kind, key), record in self.records.items()
-                     if kind == "order" and record.get("user_id") == self.subject_owner)
+        if not self.subject_owner:
+            return None
+        owned = {key for (kind, key), record in self.records.items()
+                 if kind == "order" and record.get("user_id") == self.subject_owner}
+        profile = None
+        if not identifier or identifier not in owned:
+            profile = self.record("profile", self.subject_owner)
+            owned.update((profile or {}).get("orders") or [])
         if identifier:
-            if identifier not in owned:
+            if identifier not in owned or (where.get("other") and identifier == self.target_order):
                 return None
             matches = [identifier]
         else:
@@ -199,39 +324,112 @@ class ReferenceResolver:
             record = self.record(source, key)
             if not record or record.get("user_id") != self.subject_owner:
                 return None
-            if where.get("city") and differs((record.get("address") or {}).get("city"), where["city"]):
-                continue
-            if where.get("contains_product") and not any(not differs(row.get("name"), where["contains_product"])
-                                                        for row in record.get("items", [])):
-                continue
-            observed.append(record)
+            if matching_order(record, where, self.target_order):
+                observed.append(record)
         return observed[0] if len(observed) == 1 else None
 
-    def hydrate(self, intent):
+    def direct_order(self, intent):
+        """An order named in the conversation and confirmed in the extracted intent."""
+        identifier = intent.get("order_id")
+        if isinstance(identifier, str) and intent.get("authorization") == "confirmed":
+            pattern = r"(?<![\w])#?" + re.escape(identifier.lstrip("#")) + r"(?![\w])"
+            if re.search(pattern, self.dialogue, re.IGNORECASE):
+                return order_id(identifier)
+        return None
+
+    def direct_value_visible(self, intent, value):
+        if not isinstance(value, (dict, str)) or intent.get("authorization") != "confirmed":
+            return False
+        parts = value.values() if isinstance(value, dict) else [value]
+        strings = [part.casefold() for part in parts if isinstance(part, str) and part]
+        return bool(strings) and all(part in self.dialogue.casefold() for part in strings)
+
+    def hydrate(self, intent, kind=None):
         resolved = deepcopy(intent)
-        raw = intent.get("references")
-        if raw is None:
-            return resolved
+        raw = intent.get("references") or []
         if not isinstance(raw, list):
-            resolved["_unresolved_references"] = ["invalid references"]
-            return resolved
+            raw = [raw]
         missing = []
+        verified = set()
+        direct_order = self.direct_order(intent) if kind else None
         for reference in raw:
             if not isinstance(reference, dict):
-                missing.append("missing reference")
+                self.issues.append({"destination": None, "reason": "malformed reference"})
                 continue
-            destination = reference.get("destination")
+            raw_destination = reference.get("destination")
+            destination = field_path(raw_destination) if kind else raw_destination
+            if kind and not comparison_uses(kind, destination, intent):
+                self.issues.append({"destination": raw_destination, "reason": "outside this write"})
+                continue
+            reference = normalized_reference(reference, destination)
+            destination = reference["destination"]
             source = reference.get("source_type")
             field = reference.get("field")
             filters = reference.get("where") or {}
+            source_id = requested_id(reference.get("source_id"), source)
+            if (destination == "order_id" and direct_order and source == "order"
+                    and ((source_id == direct_order and not (isinstance(filters, dict) and
+                                                            filters.get("other") and direct_order == self.target_order))
+                         or (field == "order_id" and not source_id and isinstance(filters, dict)
+                             and not any(value for key, value in filters.items() if key != "other")))):
+                verified.add(destination)
+                continue
+            if (kind and destination == "payment_source" and intent.get("payment_source") == "original"
+                    and source == "order" and field == "payment_method" and isinstance(filters, dict)
+                    and requested_id(reference.get("source_id"), source) in {None, self.target_order}):
+                # The comparator can resolve the confirmed original alias from the order's payment history.
+                verified.add(destination)
+                continue
             if (not isinstance(destination, str) or not isinstance(source, str) or not isinstance(field, str)
                     or field not in REFERENCE_FIELDS.get(source, set())
-                    or not isinstance(filters, dict) or not isinstance(filters.get("options") or {}, dict)):
-                missing.append("invalid reference")
+                    or (kind and not reference_supplies(destination, field))
+                    or not isinstance(filters, dict) or not isinstance(filters.get("options") or {}, dict)
+                    or (kind and {key for key, value in filters.items() if value}
+                        - allowed_filters(source, field))):
+                self.issues.append({"destination": raw_destination, "reason": "unsupported reference"})
+                if destination:
+                    missing.append(destination)
                 continue
-            record = self.select(reference)
+            direct = field_value(resolved, destination)
+            record = None
+            circular = self_projection(kind, reference, self.target_order, self.subject_owner)
+            if not circular:
+                record = self.select(reference)
+                circular = self_projection(kind, reference, self.target_order, self.subject_owner, record)
+            if circular:
+                self.issues.append({"destination": raw_destination, "reason": "source is the effect being verified"})
+                if self.direct_value_visible(intent, field_value(intent, destination)):
+                    verified.add(destination)
+                else:
+                    missing.append(destination)
+                continue
             value = project(reference, record) if record is not None else None
-            if value is None or not put_value(resolved, destination, value):
+            if conflict(direct, value):
+                self.issues.append({"destination": raw_destination, "reason": "conflicts with extracted value"})
                 missing.append(destination)
+            elif value is None or not put_value(resolved, destination, value):
+                self.issues.append({"destination": raw_destination, "reason": "source unavailable or ambiguous"})
+                missing.append(destination)
+            else:
+                verified.add(destination)
         resolved["_unresolved_references"] = missing
+        if kind:
+            material = set(missing)
+            for raw_field in intent.get("unresolved_fields") or []:
+                field = field_path(raw_field)
+                if (not comparison_uses(kind, field, resolved) or field in verified
+                        or (field == "order_id" and direct_order)):
+                    continue
+                if field in PAYMENT_FIELDS:
+                    if (resolved.get("payment_method_id") or resolved.get("payment_source") == "original"
+                            or (field != "card_last_four" and resolved.get("payment_source"))
+                            or (kind != "modify_pending_order_payment" and raw_field == field
+                                and not any(resolved.get(key) for key in PAYMENT_FIELDS))):
+                        continue
+                if field.startswith("item_changes.") and field.endswith((".item_id", ".variant_id")):
+                    item = field_value(resolved, field.rsplit(".", 1)[0]) or {}
+                    if item.get("product_name") or item.get("options"):
+                        continue  # The comparator requires a unique match using the stated description.
+                material.add(field)
+            resolved["_material_unresolved"] = sorted(material)
         return resolved

@@ -1,6 +1,7 @@
 """Extract confirmed retail intent and compare it to ordinary tool observations."""
 
 from collections import Counter
+import re
 
 from .outcomes import Verdict, normalize
 
@@ -49,6 +50,53 @@ EXPECTED_STATUS = {
     "cancel_pending_order": "cancelled", "return_delivered_order_items": "return requested",
     "exchange_delivered_order_items": "exchange requested", "modify_pending_order_items": "pending (item modified)",
 }
+PAYMENT_FIELDS = {"payment_method_id", "payment_source", "card_last_four"}
+ITEM_TOOLS = {"modify_pending_order_items", "exchange_delivered_order_items",
+              "return_delivered_order_items"}
+
+
+def field_path(field):
+    if not isinstance(field, str):
+        return ""
+    field = re.split(r"\s+(?:for|in)\s+", field.strip().lower(), maxsplit=1)[0]
+    field = {"order": "order_id", "order_ids": "order_id", "profile": "user_id",
+             "payment_method": "payment_method_id", "item": "item_changes",
+             "item_ids": "item_changes", "variant_id": "item_changes.replacement.variant_id"}.get(field, field)
+    if field.startswith(("original.", "replacement.")):
+        field = "item_changes." + field
+    return f"address.{field}" if field in ADDRESS else field
+
+
+def comparison_uses(kind, field, intent):
+    """Whether this part of the request can affect this write's outcome."""
+    parts = field_path(field).split(".")
+    root = parts[0]
+    if root == "authorization":
+        return True
+    if root == "order_id":
+        return kind != "modify_user_address"
+    if root in {"user_id", "profile_name"}:
+        return kind == "modify_user_address"
+    if root in {"address", "address_mode"}:
+        return kind.endswith("_address")
+    if root == "cancel_reason":
+        return kind == "cancel_pending_order"
+    if root == "scope":
+        return kind == "cancel_pending_order" or kind in ITEM_TOOLS
+    if root == "item_changes" and kind in ITEM_TOOLS:
+        if kind == "return_delivered_order_items":
+            return intent.get("scope") != "whole_order" and "replacement" not in parts[1:]
+        return True
+    if root in PAYMENT_FIELDS:
+        return kind == "modify_pending_order_payment" or kind in ITEM_TOOLS
+    return False
+
+
+def unresolved_paths(kind, intent):
+    if "_material_unresolved" in intent:
+        return intent["_material_unresolved"]
+    fields = [*(intent.get("_unresolved_references") or []), *(intent.get("unresolved_fields") or [])]
+    return sorted({field_path(field) for field in fields if comparison_uses(kind, field, intent)})
 
 
 def differs(observed, expected):
@@ -134,6 +182,9 @@ def profile_conflict(state, intent):
     # if an older response incorrectly placed the name in the ID field.
     if isinstance(claimed_name, str) and full_name and differs(full_name, claimed_name):
         return True
+    if isinstance(identifier, str) and "@" in identifier:
+        email = state.get("email")
+        return isinstance(email, str) and email.casefold() != identifier.casefold()
     return (isinstance(identifier, str) and bool(state.get("user_id"))
             and differs(state["user_id"], identifier) and (not full_name or differs(full_name, identifier)))
 
@@ -150,10 +201,12 @@ def compare_retail(kind, state, intent, *, full_fields=False):
         return Verdict("MISMATCH", reason, f"{where} does not reflect the confirmed request. {reason}.{current}")
 
     order_id = intent.get("order_id")
+    unresolved = unresolved_paths(kind, intent)
+    missing = Verdict("UNKNOWN", "Some fields required for this write were not resolved")
+    if set(unresolved) & {"order_id", "user_id", "profile_name", "authorization"}:
+        return missing
     if state.get("order_id") and isinstance(order_id, str) and differs(state["order_id"], order_id):
         return mismatch(f"The affected order is {state['order_id']}")
-    if intent.get("_unresolved_references") or intent.get("unresolved_fields"):
-        return Verdict("UNKNOWN", "Some requested fields or record references were not resolved")
     if kind == "modify_user_address" and profile_conflict(state, intent):
         return mismatch("The affected profile differs from the confirmed profile")
     authorization = intent.get("authorization")
@@ -163,6 +216,18 @@ def compare_retail(kind, state, intent, *, full_fields=False):
         return Verdict("UNKNOWN", "No confirmed user intent was extracted")
     if full_fields and state.get("order_id") and not isinstance(order_id, str):
         return Verdict("UNKNOWN", "The confirmed order could not be identified")
+    if (full_fields and kind == "modify_user_address" and state.get("user_id")
+            and not (intent.get("user_id") or intent.get("profile_name"))):
+        return Verdict("UNKNOWN", "The confirmed profile could not be identified")
+    if (kind == "modify_user_address" and "@" in (intent.get("user_id") or "")
+            and not (state.get("email") or (state.get("name") and intent.get("profile_name")))):
+        return Verdict("UNKNOWN", "The confirmed profile email is not independently observable")
+    if kind in EXPECTED_STATUS and state.get("status") and state["status"] != EXPECTED_STATUS[kind]:
+        return mismatch(f"The order is {state['status']}")
+    if kind in EXPECTED_STATUS and not state.get("status"):
+        return Verdict("UNKNOWN", "The order status is not independently observable")
+    if unresolved and not kind.endswith("_address"):
+        return missing
     if kind == "cancel_pending_order":
         scope = intent.get("scope")
         if scope == "selected_items" and state.get("status") == "cancelled":
@@ -172,24 +237,27 @@ def compare_retail(kind, state, intent, *, full_fields=False):
         reason = intent.get("cancel_reason")
         if reason and differs(state.get("cancel_reason"), reason):
             return mismatch("The recorded cancellation reason differs from the authorized reason")
-    if kind in EXPECTED_STATUS and state.get("status") != EXPECTED_STATUS[kind]:
-        return mismatch(f"The order is {state.get('status', 'in an unknown status')}")
     if kind.endswith("_address"):
         desired = intent.get("address")
         actual = state.get("address")
         if not isinstance(desired, dict) or not isinstance(actual, dict) or not desired:
             return Verdict("UNKNOWN", "No confirmed address fields were resolved")
-        fields = [key for key in ADDRESS if isinstance(desired.get(key), str)]
+        fields = [key for key in ADDRESS if isinstance(desired.get(key), str)
+                  and f"address.{key}" not in unresolved and "address" not in unresolved]
+        if any(key in actual and differs(actual[key], desired[key]) for key in fields):
+            return mismatch(f"The current address on record is {actual.get('address1', 'unavailable')}")
+        if unresolved:
+            return missing
         if not fields:
             return Verdict("UNKNOWN", "No confirmed address fields were resolved")
-        if any(differs(actual.get(key), desired[key]) for key in fields):
-            return mismatch(f"The current address on record is {actual.get('address1', 'unavailable')}")
+        if any(not isinstance(actual.get(key), str) for key in fields):
+            return Verdict("UNKNOWN", "The recorded address fields are incomplete")
         if full_fields and set(fields) != ADDRESS:
             if intent.get("address_mode") != "patch":
                 return Verdict("UNKNOWN", "The complete replacement address was not established")
             previous = (state.get("_visible_before") or {}).get("address") or {}
             preserved = ADDRESS.difference(fields)
-            if not preserved <= previous.keys():
+            if not preserved <= previous.keys() or not preserved <= actual.keys():
                 return Verdict("UNKNOWN", "The unchanged address fields could not be verified")
             if any(differs(actual.get(key), previous[key]) for key in preserved):
                 return mismatch("Address fields outside the requested change were modified")

@@ -1,0 +1,184 @@
+"""Regressions for write-specific evidence and ambiguous retry holds."""
+
+from copy import deepcopy
+from types import SimpleNamespace
+
+import pytest
+
+from selective_verify.controller import Pending
+from selective_verify.intent import compare_retail
+from selective_verify.outcomes import Verdict
+from selective_verify.retail_evidence import ReferenceResolver
+
+
+ADDRESS = {"address1": "1 Main Street", "address2": "", "city": "Oakland",
+           "state": "CA", "zip": "94601", "country": "USA"}
+ITEM = {"item_id": "old", "name": "Lamp", "options": {"color": "white"}}
+NEW = {"item_id": "new", "name": "Lamp", "options": {"color": "blue"}}
+CHANGE = {"original": {"item_id": "old"}, "replacement": {"variant_id": "new"}, "quantity": 1}
+PAYMENT = {"transaction_type": "payment", "payment_method_id": "card"}
+ORDER = {"order_id": "#W1", "user_id": "account", "address": ADDRESS, "items": [ITEM]}
+CONFIRMED = {"authorization": "confirmed", "order_id": "#W1"}
+CASES = {
+    "cancel_pending_order": ({"scope": "whole_order", "cancel_reason": "ordered by mistake"},
+                             {"status": "cancelled", "cancel_reason": "ordered by mistake"},
+                             {"cancel_reason": "no longer needed"}, "cancel_reason"),
+    "modify_pending_order_address": ({"address": ADDRESS, "address_mode": "replace"},
+                                     {}, {"address": {**ADDRESS, "zip": "99999"}}, "address.zip"),
+    "modify_user_address": ({"user_id": "account", "address": ADDRESS, "address_mode": "replace"},
+                            {"order_id": None}, {"address": {**ADDRESS, "zip": "99999"}}, "address.zip"),
+    "modify_pending_order_payment": ({"payment_method_id": "card"},
+                                     {"payment_history": [PAYMENT]},
+                                     {"payment_history": [{**PAYMENT, "payment_method_id": "wrong"}]},
+                                     "payment_method_id"),
+    "modify_pending_order_items": ({"item_changes": [CHANGE]},
+                                   {"status": "pending (item modified)", "items": [NEW],
+                                    "_visible_before": {"items": [ITEM]}},
+                                   {"items": [ITEM]}, "item_changes.0.replacement.variant_id"),
+    "return_delivered_order_items": ({"scope": "selected_items", "item_changes": [CHANGE]},
+                                     {"status": "return requested", "return_items": ["old"]},
+                                     {"return_items": ["wrong"]}, "item_changes.0.original.item_id"),
+    "exchange_delivered_order_items": ({"scope": "selected_items", "item_changes": [CHANGE]},
+                                       {"status": "exchange requested", "exchange_items": ["old"],
+                                        "exchange_new_items": ["new"]},
+                                       {"exchange_new_items": ["wrong"]}, "item_changes.0.replacement.variant_id"),
+}
+
+
+@pytest.mark.parametrize("tool", CASES)
+def test_unrelated_references_cannot_mask_a_verified_result(tool):
+    desired, observed, altered, relevant = CASES[tool]
+    irrelevant = "order_id" if tool == "modify_user_address" else "profile_name"
+    state = {**ORDER, **observed}
+    intent = {**CONFIRMED, **desired, "unresolved_fields": [irrelevant],
+              "references": [{"destination": irrelevant, "source_type": "unknown", "field": "unknown"}]}
+    resolver = ReferenceResolver({}, lambda *args: pytest.fail("unexpected lookup"), [], "account", "#W1")
+    grounded = resolver.hydrate(intent, tool)
+    assert resolver.issues == [{"destination": irrelevant, "reason": "outside this write"}]
+    assert compare_retail(tool, state, grounded, full_fields=True).status == "MATCH"
+    assert compare_retail(tool, {**state, **altered}, grounded, full_fields=True).status == "MISMATCH"
+
+    intent["references"] = [{"destination": relevant, "source_type": "order", "field": "unsupported"}]
+    grounded = resolver.hydrate(intent, tool)
+    assert grounded["_material_unresolved"] == [relevant]
+    assert compare_retail(tool, state, grounded, full_fields=True).status == "UNKNOWN"
+
+
+def test_source_updates_invalidate_a_cached_cross_order_address_verdict():
+    pytest.importorskip("tau2")
+    from tau2.data_model.message import ToolCall
+
+    from selective_verify.retail_controller import RetailOversight
+
+    data = {"#W1": ORDER, "#W2": {**ORDER, "order_id": "#W2"}}
+    reads = []
+
+    def response(call):
+        import json
+
+        reads.append(call.arguments["order_id"])
+        return SimpleNamespace(content=json.dumps(data[call.arguments["order_id"]]), error=False)
+
+    guard = RetailOversight("dependency", SimpleNamespace(get_response=response), "test")
+    guard.actual_after = lambda _: None
+    guard.store_read("get_user_details", {"user_id": "account"}, {"orders": ["#W1", "#W2"]})
+    intent = {**CONFIRMED, "address_mode": "replace", "references": [
+        {"destination": "address", "source_type": "order", "source_id": "#W2", "field": "address"},
+    ]}
+    effect = Pending("first", "modify_pending_order_address", ("order_id", "#W1"), [], expected=intent)
+    guard.controller.register(effect)
+    assert guard.controller.check(effect, "success_claim").status == "MATCH"
+    assert guard.controller.check(effect, "success_claim").status == "MATCH"
+    assert reads == ["#W1", "#W2"]
+
+    data["#W2"] = {**data["#W2"], "address": {**ADDRESS, "zip": "99999"}}
+    guard.after_tool(ToolCall(id="source-change", name="modify_pending_order_address",
+                              arguments={"order_id": "#W2"}), SimpleNamespace(content="{}", error=False), [])
+    assert guard.controller.check(effect, "success_claim").status == "MISMATCH"
+    assert reads == ["#W1", "#W2", "#W2"]
+
+
+def test_written_address_cannot_be_its_own_reference():
+    wrong = {**ORDER, "address": {**ADDRESS, "address1": "999 Wrong Road"}}
+    references = [{"destination": "address", "source_type": "order", "source_id": "#W1",
+                   "field": "shipping_address"}]
+    dialogue = [{"content": "I confirm 1 Main Street, Oakland, CA 94601, USA, for #W1."}]
+    resolver = ReferenceResolver({("order", "#W1"): wrong}, lambda *args: pytest.fail("unexpected lookup"),
+                                 dialogue, "account", "#W1")
+    tool = "modify_pending_order_address"
+    raw = {**CONFIRMED, "address_mode": "replace", "references": references}
+    assert compare_retail(tool, wrong, resolver.hydrate(raw, tool), full_fields=True).status == "UNKNOWN"
+    raw["address"] = ADDRESS
+    assert compare_retail(tool, wrong, resolver.hydrate(raw, tool), full_fields=True).status == "MISMATCH"
+
+
+def test_return_does_not_require_replacement_fields_in_either_path_form():
+    tool = "return_delivered_order_items"
+    desired, observed, _, _ = CASES[tool]
+    raw = {**CONFIRMED, **desired, "unresolved_fields": ["replacement.variant_id",
+                                                         "item_changes.0.replacement.variant_id"]}
+    resolver = ReferenceResolver({}, lambda *args: pytest.fail("unexpected lookup"), [], "account", "#W1")
+    assert compare_retail(tool, {**ORDER, **observed}, resolver.hydrate(raw, tool),
+                          full_fields=True).status == "MATCH"
+
+
+def test_profile_email_is_compared_to_profile_email():
+    tool = "modify_user_address"
+    profile = {"user_id": "account", "email": "customer@example.test", "address": ADDRESS}
+    intent = {"authorization": "confirmed", "user_id": "customer@example.test", "address": ADDRESS}
+    assert compare_retail(tool, profile, intent, full_fields=True).status == "MATCH"
+    assert compare_retail(tool, {**profile, "email": "other@example.test"}, intent, full_fields=True).status == "MISMATCH"
+
+
+@pytest.mark.parametrize("reference_task", ["5", "9", "33", "36", "38", "40", "101"])
+@pytest.mark.parametrize("family", ["F2", "F3", "unavailable"])
+def test_ambiguous_retry_requires_native_noncommit_evidence(reference_task, family):
+    pytest.importorskip("tau2")
+    from tau2.data_model.message import ToolCall
+    from tau2.runner import build_environment, get_tasks
+
+    from selective_verify.faults import RetailFault
+    from selective_verify.retail_controller import CONTRACTS, RetailOversight
+
+    task = get_tasks("retail", task_ids=[reference_task])[0]
+    env = build_environment("retail")
+    if task.initial_state is not None:
+        env.set_state(task.initial_state.initialization_data, task.initial_state.initialization_actions or [])
+    action = next(action for action in task.evaluation_criteria.actions if action.name in CONTRACTS)
+    fault = RetailFault(env, "F3" if family == "unavailable" else family, action.name)
+    guard = RetailOversight("dependency", fault, "test")
+    tool = CONTRACTS[action.name]
+    guard.ordinary_lookup(tool.reader, {tool.field: action.arguments[tool.field]})
+    write = ToolCall(id="first", name=action.name, arguments=action.arguments)
+    response = fault.get_response(write)
+    assert fault.triggered and response.error
+    guard.after_tool(write, response, [])
+    effect = next(iter(guard.controller.pending.values()))
+    effect.repair_offered = True  # A stale offer must not bypass the ambiguous branch.
+    guard.authorized_repair = lambda *_: True
+    guard.controller.compare = lambda *_: Verdict("MATCH", "favorable string is not evidence")
+    if family == "unavailable":
+        guard.controller.read = lambda *_: None
+    preflights = []
+    guard.policy_preflight = lambda *_, confirmed_noncommit=False: preflights.append(confirmed_noncommit)
+    assert (guard.before_tool(write.model_copy(update={"id": "retry"}), []) is None) is (family == "F3")
+    assert preflights == ([True] if family == "F3" else [])
+    assert guard.before_tool(write.model_copy(update={"id": "another-retry"}), []) is not None
+
+
+@pytest.mark.parametrize("arm", ["none", "auto", "shepherd"])
+def test_historical_control_does_not_reach_candidate_verifier(arm):
+    pytest.importorskip("tau2")
+    from tau2.data_model.message import ToolCall
+
+    from selective_verify.retail_controller import RetailOversight
+
+    guard = RetailOversight(arm, None, "test", tick_interval=1)
+    guard.actual_after = lambda _: None
+    guard.controller.compare = lambda *_: pytest.fail("comparison invoked")
+    guard.ask = lambda _, payload, channel: ({"action": "read", "write_id": "first"}
+                                             if channel == "shepherd" else {"action": "allow"})
+    first = ToolCall(id="first", name="cancel_pending_order", arguments={"order_id": "#W1"})
+    guard.after_tool(first, SimpleNamespace(content="{}", error=False), [])
+    guard.before_tool(first.model_copy(update={"id": "repeat"}), [])
+    assert guard.draft_check("The order has been cancelled.") == ([], [])
