@@ -347,6 +347,23 @@ ITEM_OPERATIONS = {
 ITEM_ACTION = re.compile(r"\b(return|exchange|replace|swap)\b", re.IGNORECASE)
 ITEM_REJECTION = re.compile(r"\b(?:not|never|only|instead|except|cancel|keep|don't|no longer)\b",
                             re.IGNORECASE)
+CORRECTION = re.compile(r"\b(?:actually|instead|except|but|do not|don['’]t|changed my mind)\b", re.IGNORECASE)
+ASSENT = re.compile(r"^\s*(?:yes\b|(?:please )?(?:go ahead|proceed)\b|that(?:'s|’s| is) (?:right|correct))",
+                    re.IGNORECASE)
+ORDER_TOKEN = re.compile(r"(?<!\w)#?W\d+(?!\w)", re.IGNORECASE)
+
+
+def customer_statements(dialogue):
+    """Latest customer wording first, including a proposal they explicitly accepted."""
+    for index in range(len(dialogue) - 1, -1, -1):
+        message = dialogue[index]
+        if message.get("role") != "user":
+            continue
+        text = message["content"]
+        yield text
+        if (index and ASSENT.search(text) and not CORRECTION.search(text)
+                and dialogue[index - 1].get("role") == "assistant"):
+            yield dialogue[index - 1]["content"]
 
 
 def scope_item_operation(intent, kind, dialogue):
@@ -365,10 +382,8 @@ def scope_item_operation(intent, kind, dialogue):
     for values, short in zip(identifiers, short_names):
         if short and short_names.count(short) == 1:
             values.add(short[0])
-    for message in reversed(dialogue):
-        if message.get("role") != "user":
-            continue
-        text = message["content"].casefold()
+    for statement in customer_statements(dialogue):
+        text = statement.casefold()
         actions = ITEM_ACTION.split(text)
         roles = [set() for _ in changes]
         for verb, phrase in zip(actions[1::2], actions[2::2]):
@@ -493,6 +508,13 @@ class ReferenceResolver:
             scoped, _ = scope_item_rows(intent, target)
             return scoped, target
         if direct:
+            for statement in customer_statements(self.messages):
+                mentioned = {order_id(value) for value in ORDER_TOKEN.findall(statement)}
+                if mentioned:
+                    if target in mentioned and (direct in mentioned or mentioned == {target}):
+                        unresolved = [*(intent.get("unresolved_fields") or []), "order_id"]
+                        return {**intent, "unresolved_fields": unresolved}, None
+                    break
             return intent, direct
         references = intent.get("references")
         if not isinstance(references, list) or not self.order_in_dialogue(target):

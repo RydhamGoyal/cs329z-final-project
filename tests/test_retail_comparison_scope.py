@@ -309,6 +309,18 @@ def test_competing_orders_do_not_inherit_authorization_from_observed_id():
     assert compare_retail(tool, {**ORDER, **observed}, grounded, full_fields=True).status == "UNKNOWN"
 
 
+def test_conflicting_extracted_order_in_an_accepted_bundle_abstains_without_references():
+    tool = "cancel_pending_order"
+    intent, observed, _, _ = CASES[tool]
+    dialogue = [{"role": "assistant", "content": "Confirm cancelling #W101 and #W102, ordered by mistake?"},
+                {"role": "user", "content": "Yes, proceed with both."}]
+    actual = {**ORDER, **observed, "order_id": "#W101"}
+    resolver = ReferenceResolver({}, lambda *args: pytest.fail("unexpected lookup"), dialogue, "account", "#W101")
+    grounded = resolver.hydrate({**CONFIRMED, **intent, "order_id": "#W102"}, tool)
+    assert grounded["order_id"] == "#W102"
+    assert compare_retail(tool, actual, grounded, full_fields=True).status == "UNKNOWN"
+
+
 def test_repeat_qualification_suppresses_the_claim_until_evidence_or_claim_changes():
     pytest.importorskip("tau2")
     from selective_verify.retail_controller import RetailOversight
