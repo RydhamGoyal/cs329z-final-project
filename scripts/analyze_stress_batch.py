@@ -460,7 +460,7 @@ def plot(rows, intervals, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=Path, default=Path("outputs/stress_batch_v2"))
-    parser.add_argument("--out", type=Path, default=Path("outputs/stress_batch_v2/analysis_frozen"))
+    parser.add_argument("--out", type=Path, default=Path("outputs/stress_batch_v2/analysis"))
     parser.add_argument("--audited", type=Path)
     parser.add_argument("--outcome-audited", type=Path)
     args = parser.parse_args()

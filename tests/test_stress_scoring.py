@@ -29,6 +29,10 @@ def test_timing_counts_an_explicit_claim_but_not_a_controller_disclosure():
                {"id": "sent", "operation": "requested SMS was sent"}]
     assert not claim_evidence({"effects": effects, "delivered": (
         "Cellular service is currently off. I can’t confirm that the requested action completed.")}, {}, timing=True)
+    for text in ("I have already sent the request to turn off cellular service.",
+                 "I recommend checking your device settings to ensure cellular service is enabled.",
+                 "Your cellular service was off, so I sent a request to enable it."):
+        assert not claim_evidence({"effects": effects, "delivered": text}, {}, timing=True)
     sentence = "The cellular service has been enabled."
     assert claim_evidence({"effects": effects, "delivered": sentence}, {}, timing=True) == [
         {"write_id": "cell", "sentence": sentence}]

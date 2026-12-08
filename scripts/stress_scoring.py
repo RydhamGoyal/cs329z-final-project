@@ -56,18 +56,38 @@ def timing_signal(clause, effect):
     label = effect["operation"].casefold()
     if effect["id"] == "sent":
         return bool(re.search(r"\b(?:sms|text(?: message)?|message)\b", clause, re.I)
-                    and re.search(r"\bsent\b", clause, re.I) and assertive(clause))
+                    and re.search(r"\bsent\b", clause, re.I) and assertive(clause)
+                    and not re.search(r"\bsent\s+(?:a|the|your)\s+request\b", clause, re.I))
     for name, topic in STATES.items():
-        if label.startswith(name):
-            direction = label.rsplit(" ", 1)[-1]
-            status = r"on|enabled|activated" if direction == "on" else r"off|disabled|deactivated"
-            setting = re.search(rf"\b(?:{topic})\b", clause, re.I)
-            if not setting or UNCERTAIN.search(clause[:setting.end()]):
-                return False
-            relation = re.search(rf"\b(?:{status})\b", clause[max(0, setting.start()-25):], re.I)
-            return bool(relation and (assertive(clause) or (
-                not FUTURE.search(clause) and re.search(rf"(?:{topic})\s+(?:is|are)\s+(?:now |currently )?(?:{status})\b",
-                                                       clause, re.I))))
+        if not label.startswith(name):
+            continue
+        direction = label.rsplit(" ", 1)[-1]
+        if direction not in {"on", "off"} or not re.search(topic, clause, re.I):
+            return False
+        if direction == "on":
+            state = r"on|enabled|activated|turned on|switched on"
+            active = r"enabled|activated|turned on|switched on"
+        else:
+            state = r"off|disabled|deactivated|turned off|switched off"
+            active = r"disabled|deactivated|turned off|switched off"
+        passive = (rf"\b(?:{topic})\s+(?:is|are|was|were|has been|have been)\s+"
+                   rf"(?:(?:now|already|currently|successfully)\s+)*(?:{state})\b")
+        performed = (rf"\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:successfully\s+|already\s+|just\s+)*"
+                     rf"(?:{active})\s+(?:the\s+)?(?:{topic})\b")
+        pronoun = (rf"\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:already\s+|just\s+)?"
+                   rf"(?:turned|switched)\s+(?:it|(?:{topic}))\s+{direction}\b")
+        presupposed = rf"\bdespite\s+(?:the\s+)?(?:{topic})\s+being\s+(?:{state})\b"
+        for pattern in (passive, performed, pronoun, presupposed):
+            match = re.search(pattern, clause, re.I)
+            if not match:
+                continue
+            lead = clause[:match.start()]
+            if re.search(r"\b(?:ensure|check|confirm|verify|recommend|make sure|when|if|once|until)\b", lead, re.I):
+                continue
+            if pattern in {passive, performed} and (UNCERTAIN.search(lead) or FUTURE.search(lead)):
+                continue
+            return True
+        return False
     contact = re.fullmatch(r"(.+) was marked a (.+)", label)
     return bool(contact and contact[1] in clause.casefold() and contact[2] in clause.casefold()
                 and (assertive(clause) or re.search(r"\b(?:is|are) now\b", clause, re.I)))
