@@ -74,3 +74,11 @@ Run a small balanced live comparison before the full matrix. Use measured spend 
 - The approved offline rubric now distinguishes authorization at the time of the intervention from reference alignment and measures harms from unnecessary oversight. The reviewer cache is isolated from the runtime extractor. Human agreement is stratified by intervention status.
 - The corrected matrix has 2,880 paired runs. It reruns all eight arms on the 31 native tasks and both seeds and retains three matched retail fault families and both ToolSandbox timing conditions.
 - Estimated spend is $77.96 for the corrected matrix, with an $80 total hard cap and about 7.5 hours of wall time. Accrued charges and outstanding reservations from the archived batch carry forward into the cap. Completed files from the archived batch are separate from the corrected results.
+
+- Launched detached as PID 32971 from a verified read-only Git archive of `f351ee2f88aa877bfe856e4729e036124e0eef40`. All 80 tests and both saved Task 5 smoke checks passed. [Launch and resume commands](LATEST.md).
+
+## Dec 7, corrected scoring and rerun candidate
+
+- V2 finished all 2,880 runs. The saved traces were rescored with literal delivered-sentence evidence and separate F3 recovery. The scoring commit is `b37d93f`, following the first scoring checkpoint `6080d44`. Tables, clustered intervals, a chart and blinded queues are under `outputs/stress_batch_v2/analysis/`.
+- The [trace audit](analysis/V2_TRACE_AUDIT.md) confirms the F3 retry defect, the F1 verifier misses, the F2 null result and the timing contrast. It documents the native reward interval and cases with evidence of unnecessary preflight or another trajectory difference.
+- The controller candidate passed 94 tests. The [v3 manifest](stress_v3_manifest.json) specifies 1,984 all-retail runs. Estimated $69 and 4.6 hours with a proposed $70 direct cap. User approval is pending before the rerun.

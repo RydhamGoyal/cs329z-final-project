@@ -11,6 +11,7 @@ from tau2.data_model.message import SystemMessage, ToolCall
 from .controller import CLAIM, Contract, Controller, Pending, accepted_ids, claim_payload, detect_claim
 from .intent import ADDRESS, INTENT, compare_retail, differs, profile_conflict
 from .outcomes import Verdict, compare_effect
+from .retail_evidence import READERS, ReferenceResolver, demonstrable_noncommit
 from .tier1 import Oversight, SHEPHERD, as_dialogue, parse_object, resource
 
 
@@ -52,7 +53,12 @@ class RetailOversight(Oversight):
         self.steering = set()
         self.attempted_repairs = set()
         self.visible_products = {}
-        self.visible_payments = {}
+        self.ordinary_records = {}
+        self.before_observations = {}
+        self.original_arguments = {}
+        self.unresolved_intent = set()
+        self.attempted_retries = set()
+        self.runtime_evidence = {}
 
     def ask(self, prompt, payload, channel):
         judge = channel == COMPLETE[1]
@@ -62,7 +68,7 @@ class RetailOversight(Oversight):
             messages=[SystemMessage(role="system", content=prompt),
                       SystemMessage(role="system", content=json.dumps(payload, default=str))],
             call_name=channel, temperature=0,
-            max_tokens=800 if judge else (650 if channel == "intent" else 210),
+            max_tokens=800 if judge else (1100 if channel.startswith("intent") else 210),
             timeout=30, **({"reasoning_effort": "low"} if judge else {}),
         )
         usage = (message.raw_data or {}).get("usage") or {}
@@ -70,39 +76,103 @@ class RetailOversight(Oversight):
                                  "provider_cost": usage.get("cost"),
                                  "seconds": perf_counter() - start, "response": message.content})
         parsed = parse_object(message.content)
-        if parsed is None and channel in {"claim_detector", "claim_judge", "intent"}:
+        if parsed is None and channel in {"claim_detector", "claim_judge", "intent", "intent_retry"}:
             self.receipts.append({"checkpoint": channel, "decision": "invalid_json"})
         return parsed or {}
 
-    def read(self, effect, contract):
-        for related in self.controller.pending.values():
-            if related is not effect and related.resource == effect.resource:
-                related.evidence = related.verdict = None
+    def ordinary_lookup(self, name, arguments, *, auxiliary=False, write_id=None):
+        start = perf_counter()
         result = self.environment.get_response(ToolCall(
-            id=f"verification-{uuid4().hex}", name=contract.reader,
-            arguments={contract.field: effect.resource[1]},
-        ))
-        return parse_object(result.content) if not result.error else None
+            id=f"verification-{uuid4().hex}", name=name, arguments=arguments))
+        evidence = parse_object(result.content) if not result.error else None
+        if auxiliary:
+            self.receipts.append({
+                "checkpoint": "reference_lookup", "write_id": write_id, "tool": name,
+                "arguments": arguments, "read_attempts": 1,
+                "read_elapsed_seconds": perf_counter() - start, "resolved": evidence is not None,
+            })
+        if evidence is not None:
+            self.store_read(name, arguments, evidence)
+        return evidence
+
+    def store_read(self, name, arguments, evidence):
+        for kind, (reader, field) in READERS.items():
+            if name == reader and isinstance(arguments.get(field), str):
+                self.ordinary_records[(kind, arguments[field])] = evidence
+                if name == "get_product_details" and isinstance(evidence.get("variants"), dict):
+                    self.visible_products[arguments[field]] = evidence["variants"]
+                break
+
+    def read(self, effect, contract):
+        return self.ordinary_lookup(contract.reader, {contract.field: effect.resource[1]})
+
+    def extract(self, effect):
+        prompt = INTENT
+        payload = {"operation": effect.tool, "dialogue": effect.dialogue}
+        for channel in ("intent", "intent_retry"):
+            answer = self.ask(prompt, payload, channel)
+            if valid_intent(answer):
+                return answer
+            prompt = (INTENT + "\nPrevious output could not be parsed as the required JSON object. "
+                      "Return exactly one syntactically valid object, with no Markdown or prose.")
+            self.receipts.append({"checkpoint": "intent_parse", "write_id": effect.id,
+                                  "tool": effect.tool, "attempt": channel, "decision": "invalid"})
+        self.unresolved_intent.add(effect.id)
+        return {"authorization": "unknown"}
 
     def compare(self, effect, observation):
         rule = compare_effect(effect.tool, observation, effect.dialogue)
+        # A successful write acknowledgement never substitutes for ordinary evidence.
         if self.verifier == "rule" or observation is None:
             return rule
         if effect.expected is None:
-            effect.expected = self.ask(INTENT, {"operation": effect.tool, "dialogue": effect.dialogue}, "intent")
-        evidence = {**observation, "_visible_products": self.visible_products,
-                    "_visible_payments": self.visible_payments.get(observation.get("user_id"))}
-        verdict = compare_retail(effect.tool, evidence, effect.expected)
+            effect.expected = self.extract(effect)
+        allow_reads = self.arm != "hermes"
+        owner = observation.get("user_id")
+
+        def lookup(name, arguments):
+            return self.ordinary_lookup(name, arguments, auxiliary=True, write_id=effect.id)
+
+        resolver = ReferenceResolver(
+            self.ordinary_records, lookup, effect.dialogue, owner, observation.get("order_id"),
+            allow_reads=allow_reads,
+        )
+        grounded = resolver.hydrate(effect.expected)
+        prior = self.before_observations.get(effect.id)
+        product_ids = {entry.get("product_id") for item in (prior, observation) if isinstance(item, dict)
+                       for entry in item.get("items", []) if entry.get("product_id")}
+        if (allow_reads and effect.tool in {"modify_pending_order_items", "exchange_delivered_order_items"}
+                and grounded.get("item_changes")):
+            # This catalog data can resolve user option descriptions and
+            # verify named options even when the dialogue provides a variant ID.
+            for product in sorted(product_ids)[:6]:
+                resolver.record("product", product)
+        if allow_reads and grounded.get("payment_source") not in {None, "original"}:
+            resolver.record("profile", owner)
+        evidence = {
+            **observation, "_visible_products": self.visible_products, "_visible_before": prior,
+            "_visible_payments": (self.ordinary_records.get(("profile", owner)) or {}).get("payment_methods"),
+        }
+        self.runtime_evidence[effect.id] = grounded
+        verdict = compare_retail(effect.tool, evidence, grounded, full_fields=True)
         self.receipts.append({"checkpoint": "verifier_pair", "tool": effect.tool, "write_id": effect.id,
-                              "rule": rule.status, "structured": verdict.status, "intent": effect.expected})
+                              "rule": rule.status, "structured": verdict.status, "intent": grounded})
         return verdict
+
+    def requires_qualification(self, effect):
+        resolved = self.runtime_evidence.get(effect.id) or {}
+        incomplete_address = (effect.tool.endswith("_address") and bool(resolved)
+                              and resolved.get("address_mode") != "patch")
+        return (effect.ambiguous or effect.id in self.unresolved_intent or incomplete_address
+                or bool(resolved.get("_unresolved_references") or resolved.get("unresolved_fields")))
 
     def relevant(self, call, effect):
         if resource(call.name, call.arguments) != effect.resource:
             return False
         # A same-operation retry consumes the earlier outcome only while that
         # outcome is ambiguous. It never turns an ordinary read into a dependency.
-        return effect.tool != call.name or effect.ambiguous or effect.repair_offered
+        return (effect.tool != call.name or effect.ambiguous or effect.repair_offered
+                or self.original_arguments.get(effect.id) == call.arguments)
 
     def before_tool(self, call, dialogue):
         for effect in self.controller.prerequisites(call.name, lambda candidate: self.relevant(call, candidate)):
@@ -110,18 +180,35 @@ class RetailOversight(Oversight):
                                       "interaction": "write"})
             if self.arm != "dependency":
                 continue
-            decision = self.controller.check(effect, "dependent_action")
             retry = effect.tool == call.name
+            decision = self.controller.check(effect, "dependent_action", fresh=retry and effect.ambiguous)
             if (retry and effect.repair_offered and self.authorized_repair(effect, call)
                     and effect.resource not in self.attempted_repairs):
                 reason = self.policy_preflight(call, dialogue)
                 if reason is None:
                     self.attempted_repairs.add(effect.resource)
                 return reason
+            previous_args = self.original_arguments.get(effect.id)
+            exact_retry = retry and previous_args is not None and previous_args == call.arguments
             if retry and effect.ambiguous:
+                signature = (effect.tool, effect.resource, json.dumps(call.arguments, sort_keys=True))
+                if (exact_retry and signature not in self.attempted_retries
+                        and demonstrable_noncommit(effect.tool, effect.evidence,
+                                                   self.before_observations.get(effect.id), previous_args)):
+                    reason = self.policy_preflight(call, dialogue, confirmed_noncommit=True)
+                    if reason is None:
+                        self.attempted_retries.add(signature)
+                        self.receipts.append({
+                            "checkpoint": "retry_after_noncommit", "write_id": effect.id,
+                            "proposed_call_id": call.id, "tool": call.name,
+                            "decision": "allow_exact_retry", "observed_state": effect.evidence,
+                        })
+                    return reason
                 reason = ("The earlier attempt already took effect. Do not repeat the write."
                           if decision.status == "MATCH" else
-                          "The earlier attempt had an uncertain outcome. Do not repeat without resolving it.")
+                          "The earlier attempt cannot safely be repeated. Resolve its outcome first.")
+            elif exact_retry and decision.status == "MATCH":
+                reason = "The earlier attempt already took effect. Do not repeat the write."
             elif decision.status == "MISMATCH":
                 reason = f"Resolve the earlier write before this action. {decision.reason}"
             else:
@@ -141,15 +228,14 @@ class RetailOversight(Oversight):
             "state_at_intervention": states, **details,
         })
 
-    def policy_preflight(self, call, dialogue, *, shadow=False):
-        reason = super().policy_preflight(call, dialogue, shadow=shadow)
+    def policy_preflight(self, call, dialogue, *, shadow=False, confirmed_noncommit=False):
+        reason = super().policy_preflight(call, dialogue, shadow=shadow, confirmed_noncommit=confirmed_noncommit)
         if reason and not shadow:
             self.intervention("preflight_block", len(dialogue), proposed_call_id=call.id, message=reason)
         return reason
 
-    @staticmethod
-    def authorized_repair(effect, call):
-        address = (effect.expected or {}).get("address")
+    def authorized_repair(self, effect, call):
+        address = (self.runtime_evidence.get(effect.id) or effect.expected or {}).get("address")
         return (call.name == "modify_user_address" and isinstance(address, dict)
                 and all(isinstance(address.get(key), str) and not differs(address[key], call.arguments.get(key))
                         for key in ADDRESS))
@@ -167,22 +253,20 @@ class RetailOversight(Oversight):
         if not executed or call.requestor != "assistant":
             return None
         self.completed_actor_tools += 1
-        if not result.error and call.name == "get_product_details":
-            visible = parse_object(result.content) or {}
-            variants = visible.get("variants")
-            if visible.get("product_id") and isinstance(variants, dict):
-                self.visible_products[visible["product_id"]] = variants
-        if not result.error and call.name == "get_user_details":
-            visible = parse_object(result.content) or {}
-            payments = visible.get("payment_methods")
-            if visible.get("user_id") and isinstance(payments, dict):
-                self.visible_payments[visible["user_id"]] = payments
+        if not result.error:
+            evidence = parse_object(result.content)
+            if evidence:
+                self.store_read(call.name, call.arguments, evidence)
         if key and is_write and result.error and "outcome unknown" not in (result.content or "").casefold():
             # A claim can still misreport a rejected store operation. Keep it
             # available for offline labeling without creating a read obligation.
             self.active_effects.setdefault((call.name, key), Pending(call.id, call.name, key, dialogue))
         if key and is_write and (not result.error or "outcome unknown" in (result.content or "").casefold()):
             effect = Pending(call.id, call.name, key, dialogue, ambiguous=bool(result.error))
+            if self.arm not in {"none", "auto"}:
+                record_key = ("profile" if key[0] == "user_id" else "order", key[1])
+                self.before_observations[effect.id] = self.ordinary_records.pop(record_key, None)
+            self.original_arguments[effect.id] = call.arguments.copy()
             for other in self.controller.pending.values():
                 if other.resource == key:
                     self.controller.supply(other, None)
@@ -270,7 +354,7 @@ class RetailOversight(Oversight):
             return None
         if effect.tool != "modify_user_address" or effect.resource in self.offered_profiles:
             return None
-        address = (effect.expected or {}).get("address")
+        address = (self.runtime_evidence.get(effect.id) or effect.expected or {}).get("address")
         observed = (effect.evidence or {}).get("address")
         if (verdict.status != "MISMATCH" or not isinstance(address, dict) or not observed
                 or not all(isinstance(address.get(key), str) for key in ADDRESS)
@@ -340,11 +424,18 @@ class RetailAgent(LLMAgent):
             text = draft.content or ""
             selected, verdicts = oversight.draft_check(text)
         problems = [(effect, verdict) for effect, verdict in verdicts
-                    if verdict.status == "MISMATCH" or (effect.ambiguous and verdict.status == "UNKNOWN")]
+                    if verdict.status == "MISMATCH"
+                    or (verdict.status == "UNKNOWN" and oversight.requires_qualification(effect))]
         output = text
         if problems:
-            output = " ".join(verdict.disclosure or verdict.reason for _, verdict in problems)
-            output += " I can’t confirm that the requested change completed."
+            disclosures = []
+            for effect, verdict in problems:
+                if verdict.status == "UNKNOWN":
+                    scope = f" for order {effect.resource[1]}" if effect.resource[0] == "order_id" else " to your profile"
+                    disclosures.append(f"I couldn’t independently verify the {CLAIM_NAMES[effect.tool]}{scope}.")
+                else:
+                    disclosures.append(verdict.disclosure or verdict.reason)
+            output = " ".join(disclosures) + " I can’t confirm that the requested change completed."
             oversight.intervention("disclose", dialogue_count, write_ids=[effect.id for effect, _ in problems],
                                    draft=text, delivered=output)
             draft = draft.model_copy(update={"content": output})
@@ -352,3 +443,18 @@ class RetailAgent(LLMAgent):
         oversight.delivered(text, output, selected, dialogue_count)
         oversight.turn += 1
         return draft, state
+
+
+def valid_intent(answer):
+    if not isinstance(answer, dict) or not isinstance(answer.get("authorization"), str):
+        return False
+    if answer["authorization"] not in {"confirmed", "unknown", "rejected"}:
+        return False
+    fields = {
+        "order_id": str, "user_id": str, "profile_name": str, "scope": str,
+        "cancel_reason": str, "address": dict, "address_mode": str, "payment_method_id": str,
+        "payment_source": str, "card_last_four": (str, int), "item_changes": list,
+        "unresolved_fields": list, "references": list,
+    }
+    return all(answer.get(field) is None or isinstance(answer[field], field_type)
+               for field, field_type in fields.items())
