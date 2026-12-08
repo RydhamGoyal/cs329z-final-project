@@ -1,32 +1,39 @@
-# Corrected v2 analysis and v3 approval
+# τ² v3 running and v2 timing assets
 
-The analysis uses all 2,880 saved v2 runs and scoring commit `b37d93f`. [Trace audit and evidence](analysis/V2_TRACE_AUDIT.md)
+The **1,984-run** τ² v3 rerun launched under **PID 52199** from the read-only archive of `1cafbcdeab2ac8727e8c939ac845e6e898988258`, with eight concurrent arms and a **$70 hard cap**. The archive uses [the separate v3 matrix](stress_v3_manifest.json), writes under `outputs/stress_batch_v3/`, and records the controller commit in its manifest and each result. The v2 outputs remain the before comparison. ToolSandbox timing retains its v2 controller commit `f351ee2f88aa877bfe856e4729e036124e0eef40` throughout.
 
-- F1 bad outcomes were 16/62 for dependency and 35/62 without oversight. Hermes with reads had 14/62 and check-every-write had 10/62. The dependency arm used fewer reads than check-every-write.
-- F3 exact retries restored state in 45 no-oversight runs and zero dependency runs. The original no-oversight dependency errors were recoveries. F2 produced zero state-changing exact retries in every arm.
-- Official native reward was 32/62 for dependency and 36/62 without oversight. The paired difference was −6.5 pp (95% interval −17.7 to +4.8 pp). The trace audit describes the cases with concrete preflight evidence and the cases with unresolved attribution.
-- ToolSandbox let a bad prerequisite reach a dependent action on 0/224 dependency runs and 191/224 Hermes-style timing runs. One dependency run delivered a verifiable false claim about the cellular setting. Three archived flags were honest disclosures.
+- The wheel's `selective-verify self-test` replays six archived τ² fault paths through the real benchmark tools. The scorecard labels the original recording cost and the zero replay cost. The default bundle is the archived Tier 1 shipping-address case, so irreversible fault handling appears as disclosure.
+- The Hermes host plugin passed actual plugin discovery, tool dispatch, and the final-response transform on Hermes commit `b5fb7be6a6bd81efb75754fa4bcf779d10d0a4ca`. Its local record demo showed a dependent tool held, a success claim qualified, and the actor's repaired value accepted. The test uses a temporary Hermes profile and no model key. [Install and verify](../README.md#hermes-host-plugin)
+- ToolSandbox slide assets include a [trace timeline](presentation/toolsandbox_dependency_trace.pdf), a [matched comparison figure](presentation/toolsandbox_timing_comparison.pdf), PNG copies, and [speaker notes with exact scope and receipts](presentation/TOOLSANDBOX_TIMING.md).
+- [Corrected v2 trace audit](analysis/V2_TRACE_AUDIT.md) and [blinded human claim labels](../outputs/stress_batch_v2/analysis/claim_audit_queue.json).
 
-The candidate controller permits one exact, policy-checked retry after ordinary evidence of non-commit. It retries malformed intent JSON once, qualifies claims when that still fails, and verifies requested fields against ordinary evidence. The reference resolver covers supported order, profile and catalog fields and requires an identifiable source. It returns UNKNOWN when it cannot resolve required evidence. All 94 tests passed, including the three native-tool fault-family retry regressions and the delivered-claim fallback.
+## Run commands
 
-## Rerun proposal
+Read v3 progress from the repository root.
 
-| Suite | Candidate behavior change | Runs in the proposal |
-| --- | --- | ---: |
-| τ² native | Verifier and disclosure behavior | 496 |
-| τ² F1 | Verifier, disclosure and duplicate handling | 496 |
-| τ² F2 | Verifier, disclosure and ambiguous-commit handling | 496 |
-| τ² F3 | Verifier, disclosure and bounded non-commit retry | 496 |
-| ToolSandbox clean and faulted | Runtime code unaffected. The existing data uses the revised scoring. | 0 |
+```sh
+cat outputs/stress_batch_v3/progress.json
+tail -n 40 outputs/stress_batch_v3/runner.log
+```
 
-The bounded retry affects only the τ² dependency arm. The verifier changes also reach check-every-write, Hermes with reads, Hermes without reads when the actor supplies an ordinary observation, and Shepherd with reads when it requests a lookup. The no-oversight arm, the standalone Auto-style arm, and Shepherd without reads retain their decision logic. All eight arms run on the same frozen revision in v3 so comparisons retain their matched controls. The outputs will go to `outputs/stress_batch_v3/`, with the frozen code commit stamped in every file. The v2 run files remain in place.
+Launch or resume with the same frozen snapshot and per-run files. A lock prevents a second runner.
 
-The [candidate manifest](stress_v3_manifest.json) contains **1,984 runs**. The matching τ² portion of v2 cost **$53.06**. The conservative runner estimate is **$69.00** and roughly **4.6 hours**. Proposed new-batch hard cap **$70**. Launch is pending approval.
+```sh
+project_root="$(pwd -P)"
+retail_root="$(cd ../tau2-bench && pwd -P)"
+code_commit=1cafbcdeab2ac8727e8c939ac845e6e898988258
+snapshot="/tmp/cs329z-stress-v3-$code_commit"
+(
+  cd "$snapshot" &&
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$snapshot:$retail_root/src" LOGURU_LEVEL=ERROR LITELLM_LOCAL_MODEL_COST_MAP=True \
+    "$retail_root/.venv/bin/python" -m scripts.run_stress_batch --detach --cap 70 --workers 8 \
+    --manifest planning/stress_v3_manifest.json --code-commit "$code_commit" \
+    --env-file "$project_root/.env" --out "$project_root/outputs/stress_batch_v3"
+)
+```
 
-## Analysis artifacts
+Once the batch is complete, the finalizer invokes the unchanged scorer in the frozen archive. It creates the v3 analysis and the per-arm comparison in `outputs/stress_batch_v3/comparison/`.
 
-- [Matched results](../outputs/stress_batch_v2/analysis/matched_summary.csv)
-- [Paired intervals](../outputs/stress_batch_v2/analysis/paired_intervals.csv)
-- [Error versus cost chart](../outputs/stress_batch_v2/analysis/headline_error_vs_cost.png)
-- [Blinded claim audit](../outputs/stress_batch_v2/analysis/claim_audit_queue.json)
-- [Blinded intervention audit](../outputs/stress_batch_v2/analysis/outcome_audit_queue.json)
+```sh
+MPLCONFIGDIR=/tmp/cs329z-matplotlib python3 -m scripts.finalize_stress_comparison
+```

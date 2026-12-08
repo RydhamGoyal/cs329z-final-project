@@ -2,7 +2,74 @@
 
 I built an AI customer-service agent that handles retail tasks in [tau2-bench](https://github.com/sierra-research/tau2-bench). When the agent changes an order, my system can read the order back and check whether the change matches what the customer asked for. I compare several ways of deciding when to check, including checking every change and checking only changes that appear risky. The setup below pins tau2-bench to commit `033bf082f48e4a3c6a1256208e93cf2ce9c3bb6f`. I did not change its source code.
 
-**What I have so far:** I ran 70 benchmark trials and built a viewer with five examples. In one held-out set, checking risky changes made 14 readbacks and completed 2 of 5 tasks. The agent with no checks made no readbacks and completed 3 of 5. Across three held-out seeds, both approaches completed 10 of 15 tasks. These results do not show a reliability gain yet.
+**Midway snapshot:** I ran 70 benchmark trials and built a viewer with five examples. In one held-out set, checking risky changes made 14 readbacks and completed 2 of 5 tasks. The agent with no checks made no readbacks and completed 3 of 5. Across three held-out seeds, both approaches completed 10 of 15 tasks. These results do not show a reliability gain yet.
+
+## Install and run the no-key self-test
+
+The installable package contains the shared controller and a recorded τ² fault
+example for six policies. The replay runs the real benchmark tools, consumes the
+original actor, user and oversight responses in order, and verifies the tool
+calls, delivered dialogue, and final database state. It prints a scorecard with
+fault activation, detection, repair, read calls, and original recording cost.
+Replay makes zero provider requests. In this recorded shipping-address case, the
+correct controller response is disclosure because the retail policy allows a
+single change per order.
+
+After setting up the pinned τ² checkout below, run these commands from the
+project folder:
+
+```sh
+uv pip install --python ../tau2-bench/.venv/bin/python --no-deps .
+../tau2-bench/.venv/bin/selective-verify self-test
+```
+
+Use `--json` for a machine-readable scorecard and `--trace PATH` to replay a
+custom recording with its compatible controller revision. The bundled fixture
+comes from the archived Tier 1 runs in commit `4bd63eb`. The separate expanded
+[ToolSandbox timing notes](planning/presentation/TOOLSANDBOX_TIMING.md) identify
+the simulator and controller commits used for the timing slides.
+
+A live retail trial uses the pinned τ² setup, a project API key, and an output
+file. It incurs model charges.
+
+```sh
+../tau2-bench/.venv/bin/python -m selective_verify.run_tier1 \
+  --task-id 5 --arm dependency --seed 42 --family F3 \
+  --target return_delivered_order_items --offline-review --out outputs/live_retail.json
+```
+
+## Hermes host plugin
+
+The plugin passes ordinary state observations through the same controller used
+in the benchmarks. The shipped adapter covers a local SQLite demo record. A supported
+user instruction is `Set demo record sample to ready, then use it.` The plugin
+registers `sv_demo_write`, `sv_demo_read`, and `sv_demo_consume`. Hermes calls
+the controller before the dependent use and runs its final-response transform
+before streaming a success claim. The test uses controlled local records and
+makes no model or messaging calls.
+
+Install the wheel in the Python environment used by Hermes and enable the
+plugin in that Hermes profile:
+
+```sh
+uv pip install --python /path/to/hermes-agent/.venv/bin/python --no-deps .
+/path/to/hermes-agent/.venv/bin/selective-verify install-hermes --hermes-home ~/.hermes
+hermes plugins enable selective-verification
+```
+
+The plugin was verified with the real host loader, tool dispatch, and final
+response transform at Hermes commit `b5fb7be6a6bd81efb75754fa4bcf779d10d0a4ca`.
+The environment's lockfile requires Python 3.14. The host test creates a separate
+temporary profile:
+
+```sh
+PYTHONPATH=/path/to/hermes-agent:$PWD /path/to/hermes-agent/.venv/bin/python -m scripts.hermes_host_smoke
+```
+
+The adapter's default behavior uses real ordinary reads without injected faults.
+The no-key host smoke enables a one-shot fault in its temporary profile and
+prints its success only after a dependent action is held, the wrong claim is
+qualified, and the repaired value is consumed. [Hermes hook reference](https://github.com/NousResearch/hermes-agent/blob/b5fb7be6a6bd81efb75754fa4bcf779d10d0a4ca/website/docs/user-guide/features/hooks.md)
 
 ## Explore the saved runs
 
@@ -122,7 +189,7 @@ python3 -m scripts.analyze_tier1 --baseline outputs/tier1/heldout \
   --out outputs/tier1/analysis --figure planning/presentation/tier1_error_vs_cost.png
 ```
 
-## Architecture and limits
+## Midway architecture and limits
 
 `selective_verify/core.py` overrides tau2's synchronous `Orchestrator._execute_tool_calls` seam. Tau2's `tool_mutates_state` metadata classifies writes; readback uses ordinary retail read tools. The deterministic score uses impact, downstream dependence, irreversibility, and outcome uncertainty with weights `.35/.25/.20/.20`. A selected write gets pre/post readback, and the verifier returns `PASS`, `FAIL`, or `INCONCLUSIVE`. A `FAIL` gives the actor one correction opportunity. The verifier sees only user-visible dialogue and ordinary tool evidence, never task gold or reward. Final-only verification happens after task completion and cannot affect reward.
 

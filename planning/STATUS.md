@@ -82,3 +82,9 @@ Run a small balanced live comparison before the full matrix. Use measured spend 
 - V2 finished all 2,880 runs. The saved traces were rescored with literal delivered-sentence evidence and separate F3 recovery. The scoring commit is `b37d93f`, following the first scoring checkpoint `6080d44`. Tables, clustered intervals, a chart and blinded queues are under `outputs/stress_batch_v2/analysis/`.
 - The [trace audit](analysis/V2_TRACE_AUDIT.md) confirms the F3 retry defect, the F1 verifier misses, the F2 null result and the timing contrast. It documents the native reward interval and cases with evidence of unnecessary preflight or another trajectory difference.
 - The controller candidate passed 94 tests. The [v3 manifest](stress_v3_manifest.json) specifies 1,984 all-retail runs. Estimated $69 and 4.6 hours with a proposed $70 direct cap. User approval is pending before the rerun.
+
+## Dec 7, approved v3 launch and independent deliverables
+
+- Launched the approved 1,984-run τ² v3 matrix as PID 52199, capped at $70. The read-only controller snapshot is `1cafbcdeab2ac8727e8c939ac845e6e898988258`. Existing v2 ToolSandbox timing runs stay on `f351ee2f88aa877bfe856e4729e036124e0eef40`.
+- The installed wheel replayed all six bundled τ² trajectories through real tools without model calls. The host smoke passed through the official Hermes plugin loader, the dependent-tool hook, and the final-response transform. The ToolSandbox slide assets are ready. [Commands and links](LATEST.md)
+- The side-by-side finalizer checks complete matrices and provenance before invoking the original frozen scoring code. It leaves the existing v2 analysis in place.

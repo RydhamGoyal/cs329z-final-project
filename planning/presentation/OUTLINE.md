@@ -8,3 +8,5 @@
 6. **A failure of our controller.** Show one real trace where readback was unavailable, evidence remained ambiguous, or the intervention arrived too late. Explain the specific limitation supported by the trace and close with the result the aggregate comparison supports.
 
 Use the [opening trace](REMINDER_OPENING.md), [architecture diagram](ARCHITECTURE.md), [controlled walkthrough](CONTROLLED_TRACE.md), and [Tier 1 result table](TIER1_RESULTS.md). Preserve a static path through the slides so the presentation does not depend on model calls.
+
+The [ToolSandbox timing slides](TOOLSANDBOX_TIMING.md) include a saved side-by-side trace, the exposure comparison, clean-run uncertainty, and model cost.
