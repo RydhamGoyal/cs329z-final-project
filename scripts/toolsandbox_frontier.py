@@ -34,24 +34,33 @@ RATES = {ASTRA: (Decimal("8"), Decimal("40")), MINI: (Decimal("0.4"), Decimal("1
 SMOKE = "send_message_with_contact_content_cellular_off"
 
 
-def assignments(manifest):
+def assignments(manifest, *, clean=False):
     groups = defaultdict(list)
+    clean_groups = {}
     for group in manifest["groups"]:
         if group["suite"] == "timing_fault":
             root = re.split(r"_(?:3_distraction_tools|10_distraction_tools|all_tools)", group["task_id"])[0]
             groups[root].append(group)
+        elif group["suite"] == "timing_clean":
+            clean_groups[group["task_id"], group["seed"]] = group
     selected = []
-    for root, choices in sorted(groups.items()):
+    for _, choices in sorted(groups.items()):
         name = min((row["task_id"] for row in choices), key=lambda value: (len(value), value))
         for row in sorted(choices, key=lambda row: row["seed"]):
             if row["task_id"] != name:
                 continue
-            for model in (ASTRA, MINI):
+            if clean:
+                clean_row = clean_groups[name, row["seed"]]
+                if clean_row["assigned_tool"] != row["assigned_tool"]:
+                    raise ValueError("Clean and faulted assignments differ on the target")
+                row = clean_row
+            for model in ((ASTRA,) if clean else (ASTRA, MINI)):
                 for arm in ARMS:
                     key = f"{row['key']}__{model}__{arm}"
                     selected.append({**row, "trial": key, "actor": model, "arm": arm})
-    if len(selected) != 112:
-        raise ValueError(f"Expected 112 matched rows, found {len(selected)}")
+    expected = 56 if clean else 112
+    if len(selected) != expected:
+        raise ValueError(f"Expected {expected} matched rows, found {len(selected)}")
     return sorted(selected, key=lambda row: row["task_id"] != SMOKE or row["seed"] != 42)
 
 
@@ -82,7 +91,8 @@ class DirectRecorder(RecordedOpenRouter):
         input_bound = len(json.dumps(request).encode()) * 2 + 2048
         if input_bound > 272_000:
             raise ValueError("Prompt could exceed the short-context tariff")
-        quote = units((input_bound * price_in + output_limit * price_out) / 1_000_000)
+        input_ceiling = Decimal("20") if model == ASTRA else price_in
+        quote = units((input_bound * input_ceiling + output_limit * price_out) / 1_000_000)
         reservation = self.budget.reserve(self.trial, model, quote)
         # ToolSandbox pins an SDK older than some Chat Completions parameters.
         try:
@@ -100,7 +110,17 @@ class DirectRecorder(RecordedOpenRouter):
                                f"code={detail.get('code')}, parameter={detail.get('param')}") from None
         if response.usage is None:
             raise ValueError("Direct OpenAI response did not include token usage")
-        charge = (response.usage.prompt_tokens * price_in + response.usage.completion_tokens * price_out) / 1_000_000
+        usage = response.usage.model_dump()
+        details = usage.get("prompt_tokens_details") or {}
+        cached = details.get("cached_tokens") or 0
+        writes = details.get("cache_write_tokens") or 0
+        write_details = details.get("cache_write_tokens_details") or {}
+        long_writes = write_details.get("ttl_12h_tokens") or 0
+        read_price = {ASTRA: Decimal("0.4"), MINI: Decimal("0.1"), JUDGE: Decimal("0.075")}[model]
+        write_price = Decimal("10") if model == ASTRA else price_in
+        input_units = (response.usage.prompt_tokens - cached - writes) * price_in
+        input_units += cached * read_price + writes * write_price + long_writes * (input_ceiling - write_price)
+        charge = (input_units + response.usage.completion_tokens * price_out) / 1_000_000
         self.budget.settle(reservation, charge)
         if units(charge) > quote:
             raise SpendLimit("Direct OpenAI usage exceeded the reservation")
@@ -168,14 +188,14 @@ def run(spec, output, ledger, cap):
         max_retries=0,
     ) as client:
         recorder = DirectRecorder(client, stream, spec["actor"], spec["seed"], budget, spec["trial"])
-        timing = Timing(spec["arm"], spec["assigned_tool"], True, recorder)
+        timing = Timing(spec["arm"], spec["assigned_tool"], bool(spec["fault"]), recorder)
         result = scenario.play_and_evaluate(
             roles={RoleType.USER: PilotUser(recorder), RoleType.AGENT: TimingAgent(recorder, timing),
                    RoleType.EXECUTION_ENVIRONMENT: TimingEnvironment(timing)},
             output_directory=Path(directory), scenario_name=name)
         timing.judge()
         row = {**spec, "provider": "openai", "benchmark_commit": BENCHMARK_COMMIT,
-               "suite": "timing_fault", "fault_assigned": "F1", "fault_triggered": timing.triggered is not None,
+               "fault_assigned": spec["fault"], "fault_triggered": timing.triggered is not None,
                "fault_state": timing.triggered, "reward": float(result.evaluation_result.similarity),
                "claims": timing.claims, "dependencies": timing.dependencies, "events": timing.events,
                "receipts": timing.receipts, "final_state": semantic_state()}
@@ -190,18 +210,20 @@ def main():
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--ledger", type=Path, required=True)
-    parser.add_argument("--cap", type=float, default=8)
+    parser.add_argument("--cap", type=float, required=True)
+    parser.add_argument("--clean", action="store_true", help="Run the 28 clean Astra pairs")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--stage", choices=("smoke", "complete"), required=True)
     args = parser.parse_args()
-    if not 0 < args.cap <= 8 or args.workers < 1:
-        parser.error("Use a positive worker count and a USD cap no greater than 8")
+    ceiling = 3 if args.clean else 8
+    if not 0 < args.cap <= ceiling or args.workers < 1:
+        parser.error(f"Use a positive worker count and a USD cap no greater than {ceiling}")
     if not os.getenv("OPENAI_API_KEY"):
         parser.error("OPENAI_API_KEY must be set with the direct API key")
     original = json.loads(args.manifest.read_text())
     if original["timing_commit"] != BENCHMARK_COMMIT:
         parser.error("The timing manifest does not match the pinned ToolSandbox version")
-    matrix = assignments(original)
+    matrix = assignments(original, clean=args.clean)
     stamp = {"cap": args.cap, "matrix": matrix, "provider": "openai", "benchmark_commit": BENCHMARK_COMMIT,
              "actor_endpoint": "responses", "budget_ledger": str(args.ledger.resolve())}
     args.out.mkdir(parents=True, exist_ok=True)
@@ -213,10 +235,11 @@ def main():
         manifest_path.write_text(json.dumps(stamp, indent=2) + "\n")
     for kind in ("calls", "runs"):
         (args.out / kind).mkdir(exist_ok=True)
+    smoke_count = 2 if args.clean else 4
     if args.stage == "complete" and not all(
-            (args.out / "runs" / f"{row['trial']}.json").exists() for row in matrix[:4]):
-        parser.error("Four completed smoke runs are required before completing the matrix")
-    pending = [row for row in (matrix[:4] if args.stage == "smoke" else matrix)
+            (args.out / "runs" / f"{row['trial']}.json").exists() for row in matrix[:smoke_count]):
+        parser.error(f"{smoke_count} completed smoke runs are required before completing the matrix")
+    pending = [row for row in (matrix[:smoke_count] if args.stage == "smoke" else matrix)
                if not (args.out / "runs" / f"{row['trial']}.json").exists()]
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         for trial in pool.map(run, pending, [args.out] * len(pending), [args.ledger] * len(pending),
