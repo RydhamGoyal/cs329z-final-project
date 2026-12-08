@@ -1,46 +1,57 @@
-# December 8 · Retail comparison replay and launch gate
+# December 8 · Scoped retail replay and frontier timing pilot
 
-**The $35 rerun was held.** Frozen candidate `024c550e51536ec378861b5a0a36e0101beaaa5a` passed **130 tests**. The no-key replay reproduced **1,984 v3 trajectories and 1,098 structured checkpoints**. It found zero MATCHes on still-wrong injected F1/F3 writes, one new false MISMATCH on a correct native write, and an unresolved-field scope failure in a two-order native task. The latter two block the conditional approval. No paid runner or GEPA inference was started.
+**Retail remains held.** Frozen candidate `868dc93a8124b0a1e6e42c27a044922df6f5295f` passed **135 tests**, reproduced **1,984 v3 trajectories and 1,098 structured checks** without model calls, and corrects the named multi-order and catalog examples. The replay exposed two false MISMATCHes in a mixed return/exchange request and one remaining out-of-scope item reference on that request. The retail rerun and GEPA stayed off. The separately approved **112-run ToolSandbox pilot completed for $3.28 metered under the $8 cap**.
 
-## Gate results
+## Retail candidate and gate
 
-| Condition | Result | Evidence |
+The source changes scope order selectors before reference hydration, select item rows explicitly bound to the verified order, and keep genuine cross-order address and payment sources eligible for ordinary reads. The opened record and the write target are checked against each other. Authorization remains a separate input from the recorded confirmation. The option comparison uses unique catalog values, including a bare negative only when the complete product catalog has a single negative level for that attribute. Unknown or ambiguous descriptions abstain. The earbuds in native 60/42 dependency now match the actual stored variant, and both separate item writes in native 101/42 every-write now match. The cancellation examples in native 38/42 dependency and 55/42 Hermes with reads also match. [Per-arm transitions](analysis/V4_SCOPED_REPLAY.csv) · [Full checkpoints](../outputs/retail_comparison_replay_868dc93/checkpoints.jsonl)
+
+| Gate | Result | Evidence |
 | --- | --- | --- |
-| Frozen tests | Pass | 130 passed in the read-only Git archive, with the pinned τ² checkout adjacent. One upstream `audioop` deprecation warning. |
-| Zero MATCH on adjudicated still-wrong F1/F3 state | Pass on observed checkpoints | 0/143 F1 and 0/132 F3 comparisons of the still-wrong injected write. Three later F1 checkpoints that differ from the first call's oracle match newer, explicitly confirmed actions. |
-| Zero new false MISMATCH on correct native writes | **Fail** | Native task 60 seed 42 dependency stored the explicitly confirmed earbuds variant `6077640618`. The extracted water-resistance option says `no` and the catalog says `not resistant`. With irrelevant fields removed, the existing option comparison treats those as different and emits MISMATCH. |
-| No irrelevant unresolved field can cause UNKNOWN | **Fail** | Native task 101 seed 42 every-write checks a watch change on `#W4219264` and an air-purifier change on `#W6729841`. Each recorded intent bundles both changes. Both verdicts keep original/replacement blockers for the other order, even though its order ID is present as a nested reference qualifier. |
-| Unevaluable inputs small enough | Pass for read-payload coverage | Saved reads left 517/1,098 comparison checkpoints UNKNOWN with a missing read input. The separately labeled pinned-simulator pass reduced that count to 6/1,098. Genuine UNKNOWNs from unresolved intent remain in the verdict totals. |
-| Historical controls never reach the changed comparator | Pass | All 744 v3 trials across `none`, `auto` and trace-only `shepherd` had zero structured comparisons, and the frozen candidate tests exercised the dispatch gates for all three. |
+| 1. Frozen tests | Pass | 135 passed in the immutable Git snapshot, with one upstream deprecation warning. |
+| 2. Zero MATCH on adjudicated still-wrong F1/F3 state | Zero in the injected-write check | Zero MATCHes in 143 still-wrong F1 and 132 still-wrong F3 original-write comparisons. This is the injected-state check. Later changed-authority outcomes require dialogue adjudication. |
+| 3. Zero new false MISMATCH on correct native writes | **Fail** | Native task 27, seed 42 every-write and seed 43 Hermes with reads, returned the two authorized items. Both extractions also carried the boots the user asked to exchange, so the correct returns were marked MISMATCH. |
+| 4. No irrelevant unresolved field causes UNKNOWN | **Fail** | Native task 27 seed 43 Hermes without reads still counts the unresolved original boots reference against the separate return. Native task 32 seed 43 every-write also retains two competing order references where the top-level order ID and the observed target differ in a bundled extraction. Avoid substituting the observed ID for adjudicated authorization in that latter case. |
+| 5. Missing-evidence coverage | Pass for the specified read coverage check | The saved-payload pass left 387 UNKNOWN checkpoints with a missing read input. The pinned simulator completed 443 additional ordinary reads, leaving six UNKNOWN checkpoints with missing read inputs. |
+| 6. Historical controls bypass the comparator | Pass | Zero v3 structured comparisons in none, auto and trace-only Shepherd, and frozen dispatch regression tests for all three. |
+| 7. Correct-native coverage vs. v2 on the same checkpoints | Improved on the previously adjudicated cohort | The 47 prior adjudicated correct native checkpoints were all MATCH under this candidate. The archived v2 comparator, given the same recorded raw intent and checkpoint evidence, gave 41 MATCH, 4 UNKNOWN and 2 MISMATCH. The cohort was previously selected for a MATCH audit, so it cannot establish native-wide non-regression. |
 
-The scope fix filters reference destinations and unresolved fields before reading, shares the material unresolved paths with claim qualification, and invalidates cached verdicts when a referenced record changes. It also blocks circular evidence from the changed field on the target record. An intermediate replay caught two F1 shipping-address false MATCHes where the resolver read the bad street from the very order it was verifying. The final replay records MISMATCH on those two writes. The comparator also requires the refund or payment method for return and exchange under full-field verification. The retry tests dispatch real tools across all seven write operations and verify the one-time exact retry proof, the committed and unavailable-evidence holds, and the profile repair branch. The three v3 F1 claims with no selected write ID remain a claim-association limitation outside this patch. [Scope and retry regressions](../tests/test_retail_comparison_scope.py)
+The mixed-operation return needs a separate operation binding within the same order. Select the return rows without treating unresolved replacements as implicit return authorization. The replay makes this more urgent than widening the set of accepted aliases. The previous no-write-ID limitation still applies. No full new adjudication of all 300 new MATCH checkpoints was completed once the confirmed counterexamples stopped the gate. The existing proof and comparisons are scoped to the stated checks. [Prior adjudicated cohort](analysis/V4_NEW_MATCH_AUDIT.csv) · [Comparator and retry regressions](../tests/test_retail_comparison_scope.py)
 
-## Verdict transition evidence
+## Remaining UNKNOWNs
 
-The first comparison for each eligible write gives the table below, in **MATCH / MISMATCH / UNKNOWN** order. Native includes each registered write. Fault rows include only the injected write of a triggered assignment. The v3 and candidate columns use the identical recordings and checkpoints. V2 is historical. [Per-arm transitions and evidence buckets](analysis/V4_VERDICT_TRANSITIONS.csv)
+The first structured check per registered native write, or per injected fault write, gives the following counts in **MATCH / MISMATCH / UNKNOWN** order. V3 and both candidate runs use the same recordings and checkpoints. V2 historical counts reflect different trajectories. F2 stays historical for the proposed paid rerun.
 
-| Condition | V2 | V3 | Candidate, saved payloads | Candidate, local simulator | No structured check, V2 / V3 |
+| Suite | V2 historical | V3 recorded | Previous candidate `024c550` | Candidate `868dc93`, saved | Candidate `868dc93`, local |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Native | 117 / 39 / 38 | 13 / 25 / 153 | 35 / 9 / 147 | 52 / 9 / 130 | 334 / 361 |
-| F1 | 4 / 130 / 7 | 0 / 27 / 114 | 0 / 68 / 73 | 0 / 72 / 69 | 235 / 246 |
-| F2 | 118 / 21 / 33 | 15 / 13 / 134 | 32 / 5 / 125 | 51 / 5 / 106 | 201 / 217 |
-| F3 | 0 / 102 / 7 | 0 / 29 / 96 | 0 / 61 / 64 | 0 / 66 / 59 | 251 / 249 |
+| Native | 117 / 39 / 38 | 13 / 25 / 153 | 52 / 9 / 130 | 66 / 11 / 114 | **95 / 11 / 85** |
+| F1 | 4 / 130 / 7 | 0 / 27 / 114 | 0 / 72 / 69 | 0 / 115 / 26 | **0 / 121 / 20** |
+| F2 | 118 / 21 / 33 | 15 / 13 / 134 | 51 / 5 / 106 | 52 / 8 / 102 | **75 / 8 / 79** |
+| F3 | 0 / 102 / 7 | 0 / 29 / 96 | 0 / 66 / 59 | 0 / 103 / 22 | **0 / 110 / 15** |
 
-Across **all** recorded structured checkpoints, the local simulator pass moved 47 native UNKNOWNs to MATCH and one to the erroneous MISMATCH above. It also moved 18 old native MISMATCHes to UNKNOWN. F1 had 59 UNKNOWN→MISMATCH and 19 MISMATCH→UNKNOWN transitions. F3 had 56 and 27 respectively. These are changes at fixed checkpoints, so they do not predict native reward, retry frequency, or altered agent trajectories. F2 remains a labeled historical v3 result in the proposed paid design. [Checkpoint evidence](../outputs/retail_comparison_replay_024c550/checkpoints.jsonl) · [Machine-readable replay summary](../outputs/retail_comparison_replay_024c550/transitions.json)
+The previous **110/130** native field-resolution UNKNOWNs fell to **51/85**. At the first native check, before versus after, order-reference ambiguity appeared on **31 → 1** writes and extracted-order conflicts on **18 → 1** writes, including **13 → 1** cancellations. These counts are writes with a recorded issue. A write can have several reference issues. On all **230** native comparisons, the archived v2 comparator with the same available inputs gives **168 / 33 / 29** and the candidate gives **114 / 13 / 103**. This is a verdict-distribution comparison. The correctness denominator is the separately adjudicated cohort.
 
-I reviewed the recorded confirmations and affected fields for the **151 new MATCH checkpoints** found across the three evidence modes. Most were agreement on the stored effect and the authorization in force. The first-call fault oracle would flag the later scoped F1 camera/lamp update and two later F1 profile-address checks. The user had narrowed the former to two items and added Washington DC as the state for the latter. Two F3 chair checkpoints followed a confirmed same-variant exchange. That agrees with the dialogue, while the benchmark policy calls for a different option. This is a single-reviewer audit of the recorded fields. [New MATCH audit](analysis/V4_NEW_MATCH_AUDIT.csv)
+| Reason for first native UNKNOWN | Writes |
+| --- | ---: |
+| Required fields unresolved | 51 |
+| Catalog option value did not map uniquely | 21 |
+| Original and replacement variant roles unresolved | 3 |
+| Confirmed order unidentified | 3 |
+| Payment alias unresolved | 2 |
+| Prior item inventory unavailable | 2 |
+| Item mapping to order unresolved | 1 |
+| Full replacement address unavailable | 1 |
+| Confirmed intent unavailable | 1 |
 
-The replay distinguishes saved ordinary responses, reconstructed payloads for reads v3 actually dispatched, and ordinary reads the candidate would newly request in the pinned simulator. In the saved-only pass, 308 UNKNOWN checkpoints needed an unsaved payload and 368 needed a new read. The categories overlap. The local simulator supplied 385 additional read payloads, and six checkpoints still lacked a required payload because the original lookup failed. Cases without a structured check remain separate from all of these counts. The replay uses no model calls and does not use fault snapshots as verifier evidence.
+Among first native UNKNOWNs, unsupported references fell from **46 to 15** for item destinations, **32 to 15** across payment destinations and **7 to 1** for address destinations. These are reference issue counts. Ordinary catalog reads can resolve a unique item ID or typed option descriptor, profile reads can resolve explicitly scoped payment aliases, and profile/order reads can ground an address with the matching filters. A remaining role or order ambiguity cannot be resolved by reading an item alone. Some payment references name no supported source or do not distinguish a previous payment from a new one. Address references that point to the target write while asking for the other order remain protected against circular comparison. The six missing-read cases in the local pass are separate from these semantic uncertainty counts.
 
-## Prepared command, held at gate
+## Held 930-trial command
 
-The manifest has **930** new trials across dependency, every-write, Hermes with and without verifier reads, and Shepherd with reads. The conditions are native, F1 and F3 at the original task/seed assignments. The three other arms are historical v3 controls. The runner's estimate is **$32.22** and comparable v3 charges total **$27.95**. Keep the scoring revision `b37d93f` and its prespecified outcomes. Present literal delivered claims and executed dependent actions with persisted evidence, plus official native reward, restoration and costs. Use reviewer labels only for the labeled reviewer-estimated unnecessary-intervention share. [Rerun manifest](stress_v4_manifest.json) · [Frozen scoring](../scripts/stress_scoring.py)
-
-The prepared command below uses this frozen snapshot. The estimate path was verified without dispatching a trial. **The replay evidence withholds authorization to execute it.** A revised candidate needs its own commit, archive and fresh gate check.
+The $35 request is still scoped to 930 new native/F1/F3 trials across the five changed arms, paired with the original historical v3 controls. The estimate is $32.22. This command records the candidate and destination for review. **Do not execute against the failed gate.** A future candidate must pass all seven conditions before launch.
 
 ```sh
 repo="$PWD"
-candidate=024c550e51536ec378861b5a0a36e0101beaaa5a
+candidate=868dc93a8124b0a1e6e42c27a044922df6f5295f
 snapshot="/tmp/cs329z-v4-frozen/$candidate"
 out="$repo/outputs/stress_batch_v4_${candidate:0:7}"
 (cd "$snapshot" && "$repo/../tau2-bench/.venv/bin/python" -m scripts.run_stress_batch \
@@ -48,22 +59,13 @@ out="$repo/outputs/stress_batch_v4_${candidate:0:7}"
   --out "$out" --cap 35 --workers 8 --env-file "$repo/.env" --detach)
 ```
 
-When a future candidate passes, detach once and use the launch receipt for startup confirmation. The runner writes `launch.json` and `progress.json` under the output directory. The same command and output directory resume matching manifest and commit entries. No presentation build was started under the paid-run instruction. The measured ToolSandbox assets remain ready. [Timing assets](presentation/TOOLSANDBOX_TIMING.md)
+The runner writes a launch receipt and progress file there after an approved launch. Resume with the same manifest, candidate commit and output path. The frozen v3 scores and `b37d93f` scoring files stayed intact. GEPA inference did not run.
 
-## Direct OpenAI work
+## Completed frontier pilot
 
-The file key listed **GPT-4.1 mini, GPT-6.2 Sol and GPT-6.2 Astra** on the read-only OpenAI model catalog request. The keyless GEPA harness and three task-disjoint datasets are prepared. Use GPT-4.1 mini for the task and GPT-6.2 Sol for reflection on the direct API, about **$11–13**, proposed hard cap **$15**. This is a small exploratory component test. Keep optimized prompts outside the comparator rerun. [GEPA plan, fixtures and commands](GEPA.md)
+| Actor | Fault triggers, dependency / turn-end | Executed bad dependency, dependency / turn-end | Mean metered trial cost, dependency / turn-end |
+| --- | ---: | ---: | ---: |
+| GPT-6.2 Astra | 20 / 20 | **0/28 vs. 20/28** | $0.05005 / $0.05697 |
+| GPT-4.1 mini | 26 / 26 | **0/28 vs. 26/28** | $0.00468 / $0.00506 |
 
-After GEPA, use the remaining OpenAI credit for an actor replication once the comparator gate and a mini baseline are sound. Change only the actor model. Keep the simulator, claim detector, verifier, supervisor, scorer, seeds, state and applicable read permissions fixed. Keep GPT-4.1 mini as a contemporaneous actor control to distinguish a model effect from collection drift. Within GPT-6.2 Astra, compare dependency with Hermes with reads on faulted ToolSandbox. For retail compare none, Hermes with reads and dependency on F1 and native. The primary result should be the matched ToolSandbox timing contrast. Retail is a focused transfer check with one task per write type. Neither can substitute for the full v4 retail matrix.
-
-| Suite | Focused design per actor model | Astra expected per run | Astra cost |
-| --- | --- | ---: | ---: |
-| ToolSandbox faulted timing | One base representative for each of 14 timing strata, both seeds, two arms, 56 runs | $0.046 | $2.58 |
-| Retail F1 | Tasks 5, 9, 32, 33, 36, 40, 101, both seeds, three arms, 42 runs | $0.753 | $31.64 |
-| Retail native | Same 7 tasks, two seeds and three arms, 42 runs | $0.737 | $30.95 |
-
-The projection reprices recorded actor prompt and completion usage at direct Astra standard uncached rates and retains measured non-actor costs. Astra projected total is **about $65.18**. An equal mini control adds **$2.65**. With double the original completion tokens on Astra the combined estimate is **about $72**. Four times completion tokens would reach about **$80.12**, so use low reasoning and a **proposed total hard cap of $80** only if the remaining account credit covers it. Start with the 28 ToolSandbox pairs per actor model, 112 runs across the two models, verify adapter support and actual reasoning-token spend, then add retail in complete task-seed blocks. This is a proposal only. [OpenAI model catalog](https://developers.openai.com/api/docs/models) · [Current standard prices](https://developers.openai.com/api/docs/pricing)
-
-## Reproducibility and housekeeping
-
-The v3 analysis and stale presentation/status corrections were committed separately at `c8bfc00`. Frozen score code still matches `b37d93f`. The local v2/v3 release bundle contains the 4,864 original runs plus manifests and analysis, with 4,906 file digests checked after export. The public release asset remains local. [Evidence bundle and regeneration steps](analysis/EVIDENCE.md)
+The 112 matched Responses trajectories cost **$3.26912** at standard uncached rates. The shared ledger meters **$3.27769** including transport diagnostics and retains **$0.19657** in unconfirmed reservations. The Astra actor reported **648 reasoning tokens**, counted in output and priced at **$0.02592**. The dependency timing advantage persists on this focused frontier-actor sample. Astra triggered fewer assigned faults because it avoided the Wi-Fi write on the holiday cases. Neither model triggered the contact fault. The full result includes per-run costs, native similarity, the one Astra turn-end false claim and paired intervals. No retail frontier blocks were launched. [Pilot analysis and limits](analysis/TOOLSANDBOX_FRONTIER.md) · [Run-level scores and costs](analysis/TOOLSANDBOX_FRONTIER_RUNS.csv)
