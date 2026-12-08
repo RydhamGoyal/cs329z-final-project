@@ -103,3 +103,10 @@ Run a small balanced live comparison before the full matrix. Use measured spend 
 - Frozen candidate `422c3da` passed 141 tests and the six-case no-key self-test. Its no-key replay reproduced all 1,984 v3 trajectories and 1,098 comparisons. The candidate separated the mixed return and exchange and retained abstention on competing order references.
 - The retail rerun and GEPA remain held. Three replayed F1/F3 checkpoints returned MATCH after a later write persisted wrong prices and options alongside correct variant IDs. The pinned simulator copies the final variant's metadata across multi-item writes. [Gate and held command](LATEST.md) · [Catalog discrepancies](analysis/V4_CATALOG_STATE_CONFLICTS.csv)
 - The independently approved clean ToolSandbox pilot completed all 28 Astra pairs for $1.69. Dependency minus turn-end similarity was −0.96 pp with a 95% interval of [−3.41, +0.46] pp. [Paired timing results](analysis/TOOLSANDBOX_FRONTIER.md)
+
+## Dec 8, catalog verification and v4 startup
+
+- Frozen candidate `da01f8e` passed 150 tests and six no-key self-test replays. The pinned simulator replay produced zero MATCHes on the 275 still-wrong original F1/F3 checkpoints and marked all 12 catalog-inconsistent F1/F3 checkpoints MISMATCH.
+- The v4 runner confirmed detached startup as PID 72264 with the 930-trial matrix and $35 cap. GEPA uses a separate $15 direct OpenAI ledger and the same frozen retail runtime. [Gate evidence and run configuration](LATEST.md)
+- Task 36 reproduced official DB reward 1.0 despite store corruption shared by the actual and gold order records. The natural-defect outcome was prespecified before launch. [Reward evidence](analysis/V4_NATURAL_STORE_REWARD_CHECK.json) · [Issue draft](analysis/TAU2_RETAIL_ISSUE_DRAFT.md)
+- The presentation includes the matched mini and Astra timing results, clean uncertainty, retail replay and store defect. Live v4 results have marked slots. [Talk package](presentation/OUTLINE.md)
