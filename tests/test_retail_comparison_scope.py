@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from selective_verify.controller import Pending
-from selective_verify.intent import compare_retail
+from selective_verify.intent import catalog_options, compare_retail
 from selective_verify.outcomes import Verdict
 from selective_verify.retail_evidence import ReferenceResolver
 
@@ -132,6 +132,68 @@ def test_return_does_not_require_replacement_fields_in_either_path_form():
     resolver = ReferenceResolver({}, lambda *args: pytest.fail("unexpected lookup"), [], "account", "#W1")
     assert compare_retail(tool, {**ORDER, **observed}, resolver.hydrate(raw, tool),
                           full_fields=True).status == "MATCH"
+
+
+@pytest.mark.parametrize("direct", [None, "#W1"])
+def test_confirmed_order_does_not_inherit_sibling_order_id_references(direct):
+    tool = "cancel_pending_order"
+    intent = {**CONFIRMED, "order_id": direct, "scope": "whole_order",
+              "cancel_reason": "ordered by mistake",
+              "references": [
+                  {"destination": "order", "source_type": "order", "source_id": "#W2", "field": "order_id"},
+                  {"destination": "order_id", "source_type": "order", "source_id": None, "field": "order_id",
+                   "where": {"other": True, "order_id": "#W1"}},
+              ]}
+    resolver = ReferenceResolver({}, lambda *args: pytest.fail("unexpected lookup"),
+                                 [{"content": "I confirm cancelling #W1 and #W2, ordered by mistake."}],
+                                 "account", "#W1")
+    actual = {**ORDER, "status": "cancelled", "cancel_reason": "ordered by mistake"}
+    assert compare_retail(tool, actual, resolver.hydrate(intent, tool), full_fields=True).status == "MATCH"
+    intent["order_id"] = "#W2"
+    intent["references"] = intent["references"][:1]
+    assert compare_retail(tool, actual, resolver.hydrate(intent, tool), full_fields=True).status == "MISMATCH"
+
+
+def test_bundled_item_rows_keep_only_the_changes_scoped_to_this_order():
+    tool = "modify_pending_order_items"
+    references = [{"destination": f"item_changes.{index}.{role}", "source_type": "item",
+                   "source_id": identifier, "field": "item_id", "where": {"order_id": order}}
+                  for index, order, original, replacement in ((0, "#W2", "other-old", "other-new"),
+                                                               (1, "#W1", "old", "new"))
+                  for role, identifier in (("original", original), ("replacement", replacement))]
+    intent = {**CONFIRMED, "order_id": None, "item_changes": [
+        {"original": {"item_id": "other-old"}, "replacement": {"variant_id": "other-new"}},
+        CHANGE], "references": references,
+        "unresolved_fields": ["item_changes.0.original.item_id"]}
+    records = {("item", "old"): ITEM, ("item", "new"): NEW}
+    resolver = ReferenceResolver(records, lambda *args: pytest.fail("looked up a sibling order's item"),
+                                 [{"content": "I confirm both changes on #W1 and #W2."}], "account", "#W1")
+    grounded = resolver.hydrate(intent, tool)
+    assert grounded["order_id"] == "#W1"
+    assert len(grounded["item_changes"]) == 1
+    assert grounded["_material_unresolved"] == []
+    state = {**ORDER, "status": "pending (item modified)", "items": [NEW],
+             "_visible_before": {"items": [ITEM]}, "_visible_variants": {"new": NEW}}
+    assert compare_retail(tool, state, grounded, full_fields=True).status == "MATCH"
+    assert compare_retail(tool, {**state, "items": [ITEM]}, grounded, full_fields=True).status == "MISMATCH"
+
+
+def test_catalog_option_grounding_is_unique_and_independent_of_variant_chosen():
+    original = {**ITEM, "product_id": "lamp"}
+    new = {**NEW, "product_id": "lamp", "options": {"water resistance": "not resistant"}}
+    wrong = {**new, "item_id": "wrong", "options": {"water resistance": "IPX4"}}
+    desired = {**CONFIRMED, "item_changes": [{**CHANGE, "replacement": {"variant_id": "new",
+                                                                      "options": {"water resistance": "no"}}}]}
+    state = {**ORDER, "status": "pending (item modified)", "items": [new],
+             "_visible_before": {"items": [original]},
+             "_visible_products": {"lamp": {"new": new, "wrong": wrong}}}
+    tool = "modify_pending_order_items"
+    assert compare_retail(tool, state, desired, full_fields=True).status == "MATCH"
+    assert compare_retail(tool, {**state, "items": [wrong]}, desired, full_fields=True).status == "MISMATCH"
+    alternative = {**wrong, "options": {"water resistance": "without protection"}}
+    assert catalog_options({"water resistance": "no"}, [new, alternative]) is None
+    unknown = {**state, "_visible_products": {"lamp": {"new": new, "alternative": alternative}}}
+    assert compare_retail(tool, unknown, desired, full_fields=True).status == "UNKNOWN"
 
 
 def test_profile_email_is_compared_to_profile_email():

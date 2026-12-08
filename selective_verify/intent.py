@@ -1,6 +1,7 @@
 """Extract confirmed retail intent and compare it to ordinary tool observations."""
 
 from collections import Counter
+from copy import deepcopy
 import re
 
 from .outcomes import Verdict, normalize
@@ -53,6 +54,7 @@ EXPECTED_STATUS = {
 PAYMENT_FIELDS = {"payment_method_id", "payment_source", "card_last_four"}
 ITEM_TOOLS = {"modify_pending_order_items", "exchange_delivered_order_items",
               "return_delivered_order_items"}
+CATALOG_UNRESOLVED = "A requested option did not map uniquely to the product catalog"
 
 
 def field_path(field):
@@ -131,6 +133,59 @@ def item_changes(intent):
         if replacement is not None and not isinstance(replacement, dict):
             return []
     return rows
+
+
+def catalog_options(expected, variants, *, complete=True):
+    """Resolve a description to a unique value in the product's vocabulary."""
+    if not isinstance(expected, dict):
+        return None
+    resolved = {}
+    for name, value in expected.items():
+        key = normalize(name)
+        names = {name for row in variants for name in (row.get("options") or {})
+                 if normalize(name) == key or (key == "power" and normalize(name) == "power source")}
+        if len(names) != 1 or value is None:
+            return None
+        field = next(iter(names))
+        values = {row["options"][field] for row in variants if field in (row.get("options") or {})
+                  and isinstance(row["options"][field], (str, int, float, bool))}
+        matches = {candidate for candidate in values if not differs(candidate, value)}
+        # A bare negative can name a uniquely absent level of any catalog option.
+        # Preserve the distinction when the catalog has multiple negative levels.
+        if complete and not matches and normalize(value) in {"no", "not", "none", "false"}:
+            matches = {candidate for candidate in values
+                       if normalize(candidate).split()[:1] in (["no"], ["not"], ["none"], ["false"], ["without"])}
+        if len(matches) != 1:
+            return None
+        resolved[field] = next(iter(matches))
+    return resolved
+
+
+def grounded_item_options(changes, originals, state, kind):
+    grounded = deepcopy(changes)
+    products = state.get("_visible_products") or {}
+    visible = [*originals, *state.get("items", []), *(state.get("_visible_variants") or {}).values()]
+    for change in grounded:
+        original = change["original"]
+        candidates = [row for row in originals
+                      if (not original.get("item_id") or str(row["item_id"]) == str(original["item_id"]))
+                      and (not original.get("product_name") or not differs(row.get("name"), original["product_name"]))]
+        identifiers = {row.get("product_id") for row in candidates}
+        variants = [row for identifier in identifiers for row in products.get(identifier, {}).values()]
+        if not variants:
+            variants = [row for row in visible if row.get("product_id") in identifiers]
+        for role in ("original", "replacement"):
+            if role == "replacement" and kind == "return_delivered_order_items":
+                continue
+            row = change.get(role)
+            if not row or not row.get("options"):
+                continue
+            complete = bool(identifiers) and all(products.get(identifier) for identifier in identifiers)
+            options = catalog_options(row["options"], variants, complete=complete)
+            if options is None:
+                return None
+            row["options"] = options
+    return grounded
 
 
 def original_id(original, stored):
@@ -228,6 +283,13 @@ def compare_retail(kind, state, intent, *, full_fields=False):
         return Verdict("UNKNOWN", "The order status is not independently observable")
     if unresolved and not kind.endswith("_address"):
         return missing
+    if full_fields and kind in ITEM_TOOLS:
+        originals = ((state.get("_visible_before") or {}).get("items") or []
+                     if kind == "modify_pending_order_items" else state.get("items") or [])
+        changes = grounded_item_options(item_changes(intent), originals, state, kind)
+        if changes is None:
+            return Verdict("UNKNOWN", CATALOG_UNRESOLVED)
+        intent = {**intent, "item_changes": changes}
     if kind == "cancel_pending_order":
         scope = intent.get("scope")
         if scope == "selected_items" and state.get("status") == "cancelled":

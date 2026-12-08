@@ -23,6 +23,8 @@ ROOTS = {"address", "order_id", "user_id", "profile_name", "payment_method_id", 
 WHOLE_ITEM = {"original", "replacement"}
 ORDER_FILTERS = {"other", "city", "state", "zip", "order_id", "contains_product"}
 ITEM_FILTERS = {"item_id", "item_name", "options"}
+PROFILE_FILTERS = {"profile_name", "city", "state", "zip"}
+PAYMENT_SOURCES = {"credit_card", "paypal", "gift_card"}
 STATUS_BEFORE = {
     "cancel_pending_order": "pending",
     "return_delivered_order_items": "delivered",
@@ -111,7 +113,8 @@ def project(reference, record):
     if field == "payment_method":
         filters = reference.get("where") or {}
         methods = [identifier for identifier, details in (record.get("payment_methods") or {}).items()
-                   if (not filters.get("payment_source") or details.get("source") == filters["payment_source"])
+                   if (not filters.get("method_id") or identifier == filters["method_id"])
+                   and (not filters.get("payment_source") or details.get("source") == filters["payment_source"])
                    and (not filters.get("last_four") or details.get("last_four") == str(filters["last_four"]))]
         return methods[0] if len(methods) == 1 else None
     if field == "name":
@@ -182,15 +185,29 @@ def normalized_reference(reference, destination):
     source, field = reference.get("source_type"), reference.get("field")
     if not isinstance(field, str):
         return {**reference, "destination": destination}
+    where = reference.get("where")
+    if isinstance(where, dict):
+        where = where.copy()
+        if "item_name" not in where and "product_name" in where and source in {"order", "item", "product"}:
+            where["item_name"] = where.pop("product_name")
     if field in {"shipping_address", "default_address"}:
         field = "address"
-    if source == "profile" and field == "payment_method_id":
-        field = "payment_method"
+    if source == "profile" and destination in PAYMENT_FIELDS:
+        if field in PAYMENT_SOURCES and isinstance(where, (dict, type(None))):
+            where = where or {}
+            if where.get("payment_source") in {None, field}:
+                where["payment_source"] = field
+                field = "payment_method"
+        elif re.fullmatch(r"(?:credit_card|paypal|gift_card)_\d+", field) and isinstance(where, (dict, type(None))):
+            where = {**(where or {}), "method_id": field}
+            field = "payment_method"
+        elif field == "payment_method_id":
+            field = "payment_method"
     if source == "item" and field in {"item_id", "variant_id", "options", "name", "product_name"}:
         field = "item"
     if field in {"original_payment", "latest_payment", "payment_method"} and destination in PAYMENT_FIELDS:
         destination = "payment_method_id"
-    return {**reference, "destination": destination, "field": field}
+    return {**reference, "destination": destination, "field": field, "where": where}
 
 
 def reference_supplies(destination, field):
@@ -210,9 +227,9 @@ def allowed_filters(source, field):
     if source == "order":
         return ORDER_FILTERS
     if field == "payment_method":
-        return {"payment_source", "last_four"}
+        return PROFILE_FILTERS | {"payment_source", "last_four", "method_id"}
     if source == "profile":
-        return {"zip"}
+        return PROFILE_FILTERS
     return set()
 
 
@@ -256,6 +273,64 @@ def conflict(direct, resolved):
     return differs(direct, resolved)
 
 
+def item_reference_scope(reference):
+    """Order tags on catalog references bind a request row, not the catalog source."""
+    path = field_path(reference.get("destination")).split(".")
+    where = reference.get("where")
+    if (len(path) >= 3 and path[0] == "item_changes" and path[1].isdigit()
+            and reference.get("source_type") in {"item", "product"} and isinstance(where, dict)):
+        return int(path[1]), requested_id(where.get("order_id"), "order")
+    return None, None
+
+
+def scope_item_rows(intent, target):
+    references = intent.get("references")
+    changes = intent.get("item_changes")
+    if not isinstance(references, list) or not isinstance(changes, list) or not target:
+        return intent, False
+    anchors = {}
+    for reference in references:
+        if not isinstance(reference, dict):
+            continue
+        index, identifier = item_reference_scope(reference)
+        if identifier and index < len(changes):
+            anchors.setdefault(index, set()).add(identifier)
+    if any(len(ids) != 1 for ids in anchors.values()):
+        return intent, False
+    orders = set().union(*anchors.values())
+    if target not in orders:
+        return intent, False
+    kept = [index for index in range(len(changes)) if index not in anchors or target in anchors[index]]
+    positions = {old: new for new, old in enumerate(kept)}
+
+    def remap(destination):
+        parts = field_path(destination).split(".")
+        if len(parts) >= 3 and parts[0] == "item_changes" and parts[1].isdigit():
+            previous = int(parts[1])
+            if previous not in positions:
+                return None
+            parts[1] = str(positions[previous])
+            return ".".join(parts)
+        return destination
+
+    scoped = []
+    for reference in references:
+        if not isinstance(reference, dict):
+            scoped.append(reference)
+            continue
+        destination = remap(reference.get("destination"))
+        if destination is None:
+            continue
+        _, tagged = item_reference_scope(reference)
+        if tagged == target:
+            where = {key: value for key, value in reference["where"].items() if key != "order_id"}
+            reference = {**reference, "where": where}
+        scoped.append({**reference, "destination": destination})
+    return {**intent, "references": scoped, "item_changes": [changes[index] for index in kept],
+            "unresolved_fields": [path for field in intent.get("unresolved_fields") or []
+                                  if (path := remap(field)) is not None]}, True
+
+
 class ReferenceResolver:
     """Use only same-account records or public catalog reads, with a bounded lookup budget."""
 
@@ -293,7 +368,12 @@ class ReferenceResolver:
             if identifier and identifier != self.subject_owner:
                 return None
             record = self.record(source, self.subject_owner)
-            if where.get("zip") and differs(((record or {}).get("address") or {}).get("zip"), where["zip"]):
+            name = (record or {}).get("name") or {}
+            full_name = " ".join(name.get(part, "") for part in ("first_name", "last_name")).strip()
+            if where.get("profile_name") and differs(full_name, where["profile_name"]):
+                return None
+            address = (record or {}).get("address") or {}
+            if any(where.get(key) and differs(address.get(key), where[key]) for key in ("city", "state", "zip")):
                 return None
             return record
         if source in {"product", "item"}:
@@ -331,11 +411,40 @@ class ReferenceResolver:
     def direct_order(self, intent):
         """An order named in the conversation and confirmed in the extracted intent."""
         identifier = intent.get("order_id")
-        if isinstance(identifier, str) and intent.get("authorization") == "confirmed":
-            pattern = r"(?<![\w])#?" + re.escape(identifier.lstrip("#")) + r"(?![\w])"
-            if re.search(pattern, self.dialogue, re.IGNORECASE):
-                return order_id(identifier)
+        if intent.get("authorization") == "confirmed" and self.order_in_dialogue(identifier):
+            return order_id(identifier)
         return None
+
+    def order_in_dialogue(self, identifier):
+        if isinstance(identifier, str) and identifier:
+            pattern = r"(?<![\w])#?" + re.escape(identifier.lstrip("#")) + r"(?![\w])"
+            return re.search(pattern, self.dialogue, re.IGNORECASE) is not None
+        return False
+
+    def scope_order(self, intent):
+        if not self.target_order or intent.get("authorization") != "confirmed":
+            return intent, None
+        target = order_id(self.target_order)
+        direct = self.direct_order(intent)
+        if direct == target:
+            scoped, _ = scope_item_rows(intent, target)
+            return scoped, target
+        if direct:
+            return intent, direct
+        references = intent.get("references")
+        if not isinstance(references, list) or not self.order_in_dialogue(target):
+            return intent, None
+        explicit_targets = {
+            requested_id(reference.get("source_id") or (reference.get("where") or {}).get("order_id"), "order")
+            for reference in references if isinstance(reference, dict)
+            and reference.get("source_type") == "order" and reference.get("field") == "order_id"
+            and field_path(reference.get("destination")) == "order_id"
+            and isinstance(reference.get("where") or {}, dict)
+        }
+        scoped, item_target = scope_item_rows(intent, target)
+        if target in explicit_targets or item_target:
+            return {**scoped, "order_id": target}, target
+        return intent, None
 
     def direct_value_visible(self, intent, value):
         if not isinstance(value, (dict, str)) or intent.get("authorization") != "confirmed":
@@ -345,13 +454,15 @@ class ReferenceResolver:
         return bool(strings) and all(part in self.dialogue.casefold() for part in strings)
 
     def hydrate(self, intent, kind=None):
+        direct_order = None
+        if kind and kind != "modify_user_address":
+            intent, direct_order = self.scope_order(intent)
         resolved = deepcopy(intent)
         raw = intent.get("references") or []
         if not isinstance(raw, list):
             raw = [raw]
         missing = []
         verified = set()
-        direct_order = self.direct_order(intent) if kind else None
         for reference in raw:
             if not isinstance(reference, dict):
                 self.issues.append({"destination": None, "reason": "malformed reference"})
@@ -366,12 +477,12 @@ class ReferenceResolver:
             source = reference.get("source_type")
             field = reference.get("field")
             filters = reference.get("where") or {}
-            source_id = requested_id(reference.get("source_id"), source)
-            if (destination == "order_id" and direct_order and source == "order"
-                    and ((source_id == direct_order and not (isinstance(filters, dict) and
-                                                            filters.get("other") and direct_order == self.target_order))
-                         or (field == "order_id" and not source_id and isinstance(filters, dict)
-                             and not any(value for key, value in filters.items() if key != "other")))):
+            explicit_reference = requested_id(reference.get("source_id"), source)
+            if not explicit_reference and isinstance(filters, dict):
+                explicit_reference = requested_id(filters.get("order_id"), source)
+            if (destination == "order_id" and direct_order and (
+                    direct_order == order_id(self.target_order)
+                    or (source == "order" and field == "order_id" and explicit_reference == direct_order))):
                 verified.add(destination)
                 continue
             if (kind and destination == "payment_source" and intent.get("payment_source") == "original"

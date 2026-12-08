@@ -9,7 +9,7 @@ from tau2.agent import LLMAgent
 from tau2.data_model.message import SystemMessage, ToolCall
 
 from .controller import CLAIM, Contract, Controller, Pending, accepted_ids, claim_payload, detect_claim
-from .intent import ADDRESS, INTENT, compare_retail, comparison_uses, differs, profile_conflict, unresolved_paths
+from .intent import ADDRESS, CATALOG_UNRESOLVED, INTENT, compare_retail, comparison_uses, differs, profile_conflict, unresolved_paths
 from .outcomes import Verdict, compare_effect
 from .retail_evidence import READERS, ReferenceResolver, demonstrable_noncommit
 from .tier1 import Oversight, SHEPHERD, as_dialogue, parse_object, resource
@@ -128,6 +128,9 @@ class RetailOversight(Oversight):
         # A successful write acknowledgement never substitutes for ordinary evidence.
         if self.verifier == "rule" or observation is None:
             return rule
+        field, identifier = effect.resource
+        if field == "order_id" and observation.get(field) is not None and differs(observation[field], identifier):
+            return Verdict("UNKNOWN", "Ordinary read identified a different order than the write target")
         if effect.expected is None:
             effect.expected = self.extract(effect)
         allow_reads = self.arm != "hermes"
@@ -171,6 +174,7 @@ class RetailOversight(Oversight):
         incomplete_address = (effect.tool.endswith("_address") and bool(resolved)
                               and resolved.get("address_mode") != "patch")
         return (effect.ambiguous or effect.id in self.unresolved_intent or incomplete_address
+                or (effect.verdict is not None and effect.verdict.reason == CATALOG_UNRESOLVED)
                 or bool(unresolved_paths(effect.tool, resolved)))
 
     def relevant(self, call, effect):

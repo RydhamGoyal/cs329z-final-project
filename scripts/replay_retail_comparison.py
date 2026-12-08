@@ -20,17 +20,27 @@ from selective_verify.tier1 import parse_object, resource
 
 
 V3 = "1cafbcdeab2ac8727e8c939ac845e6e898988258"
+V2 = "f351ee2f88aa877bfe856e4729e036124e0eef40"
 SOURCE_KEYS = {name: (source, field) for source, (name, field) in READERS.items()}
 FROZEN_PACKAGE = "frozen_retail_v3"
 RUNTIME = None
+V2_COMPARE = None
 
 
 def provider_disabled(*args, **kwargs):
     raise RuntimeError("Provider dispatch is disabled during comparison replay")
 
 
-def initialize(snapshot):
-    global RUNTIME
+def load_snapshot(snapshot, namespace):
+    package = snapshot / "selective_verify"
+    spec = importlib.util.spec_from_file_location(
+        namespace, package / "__init__.py", submodule_search_locations=[str(package)])
+    sys.modules[namespace] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sys.modules[namespace])
+
+
+def initialize(snapshot, v2_snapshot):
+    global RUNTIME, V2_COMPARE
     from loguru import logger
     from tau2.utils import llm_utils
 
@@ -40,12 +50,11 @@ def initialize(snapshot):
     os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
     llm_utils.completion = provider_disabled
     llm_utils.generate = provider_disabled
-    package = snapshot / "selective_verify"
-    spec = importlib.util.spec_from_file_location(
-        FROZEN_PACKAGE, package / "__init__.py", submodule_search_locations=[str(package)])
-    sys.modules[FROZEN_PACKAGE] = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(sys.modules[FROZEN_PACKAGE])
+    load_snapshot(snapshot, FROZEN_PACKAGE)
     RUNTIME = importlib.import_module(FROZEN_PACKAGE + ".run_tier1")
+    if v2_snapshot:
+        load_snapshot(v2_snapshot, "frozen_retail_v2")
+        V2_COMPARE = importlib.import_module("frozen_retail_v2.intent").compare_retail
 
 
 class CheckpointReplay:
@@ -111,13 +120,14 @@ class CheckpointReplay:
             return None
 
         shadow.ordinary_lookup = absent_lookup
+        receipt_count = len(shadow.receipts)
         verdict = shadow.compare(Pending(effect.id, effect.tool, effect.resource, effect.dialogue,
                                          effect.ambiguous, expected=deepcopy(effect.expected)), evidence)
         return {
             "verdict": verdict.status, "reason": verdict.reason, "missing_reads": missing,
             "additional_local_reads": additional,
             "intent": shadow.runtime_evidence.get(effect.id),
-            "issues": shadow.receipts[-1]["reference_issues"],
+            "issues": shadow.receipts[-1]["reference_issues"] if len(shadow.receipts) > receipt_count else [],
         }
 
     def observe(self, effect, observation, verdict, receipts, environment):
@@ -129,8 +139,17 @@ class CheckpointReplay:
                 or original["write_id"] != effect.id):
             raise ValueError(f"{self.trace['group']} failed frozen verdict/evidence alignment")
         before = self.shadows["local_reads"].before_observations.get(effect.id)
+        reference = None
+        if V2_COMPARE:
+            historical = self.shadows["reconstructed"]
+            profile = historical.ordinary_records.get(("profile", observation.get("user_id"))) or {}
+            evidence = {**observation, "_visible_products": historical.visible_products,
+                        "_visible_payments": profile.get("payment_methods")}
+            old = V2_COMPARE(effect.tool, evidence, effect.expected)
+            reference = {"verdict": old.status, "reason": old.reason}
         self.steps.append({
             "write_id": effect.id, "tool": effect.tool, "old": verdict.status,
+            "v2_comparator": reference,
             **{mode: self.compare(mode, effect, observation, environment) for mode in self.shadows},
             "dialogue": effect.dialogue, "observed": observation, "before": before,
             "event_index": self.cursor, "raw_intent": effect.expected,
@@ -209,6 +228,7 @@ def summarize(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", type=Path, required=True)
+    parser.add_argument("--v2-snapshot", type=Path)
     parser.add_argument("--runs", type=Path, default=Path("outputs/stress_batch_v3"))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=6)
@@ -217,6 +237,8 @@ def main():
     os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
     if (args.snapshot / ".experiment-commit").read_text().strip() != V3:
         raise SystemExit("Use a frozen archive of the v3 revision")
+    if args.v2_snapshot and (args.v2_snapshot / ".experiment-commit").read_text().strip() != V2:
+        raise SystemExit("Use a frozen archive of the v2 revision for comparison")
     root = args.runs / "runs"
     manifest = json.loads((args.runs / "manifest.json").read_text())
     if manifest["code_commit"] != V3:
@@ -224,10 +246,11 @@ def main():
     names = args.trace or [f"{group['key']}__{arm}" for group in manifest["groups"] for arm in group["arms"]]
     paths = [root / f"{name}.json" for name in names]
     if args.workers == 1:
-        initialize(args.snapshot)
+        initialize(args.snapshot, args.v2_snapshot)
         rows = list(map(replay, paths))
     else:
-        with ProcessPoolExecutor(args.workers, initializer=initialize, initargs=(args.snapshot,)) as pool:
+        with ProcessPoolExecutor(args.workers, initializer=initialize,
+                                 initargs=(args.snapshot, args.v2_snapshot)) as pool:
             rows = list(pool.map(replay, paths, chunksize=4))
     args.out.mkdir(parents=True, exist_ok=False)
     (args.out / "checkpoints.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
