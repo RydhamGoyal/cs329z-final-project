@@ -110,3 +110,9 @@ Run a small balanced live comparison before the full matrix. Use measured spend 
 - The v4 runner confirmed detached startup as PID 72264 with the 930-trial matrix and $35 cap. GEPA uses a separate $15 direct OpenAI ledger and the same frozen retail runtime. [Gate evidence and run configuration](LATEST.md)
 - Task 36 reproduced official DB reward 1.0 despite store corruption shared by the actual and gold order records. The natural-defect outcome was prespecified before launch. [Reward evidence](analysis/V4_NATURAL_STORE_REWARD_CHECK.json) · [Issue draft](analysis/TAU2_RETAIL_ISSUE_DRAFT.md)
 - The presentation includes the matched mini and Astra timing results, clean uncertainty, retail replay and store defect. Live v4 results have marked slots. [Talk package](presentation/OUTLINE.md)
+
+## Dec 8, v4 complete and results audited
+
+- The v4 matrix completed 930/930 trials at $26.91 metered. The frozen join uses 558 historical v3 controls and leaves the raw archives intact. Dependency finished 36/62 native versus 25/62 for every-write (+17.7 pp, paired 95% interval [+3.2, +30.6]). The reading-arm fault audit found 7/62 audited F1 and 0/62 F3 in each of those two arms. [Report tables](../report/RESULTS.md)
+- GEPA finished for $1.12. Intent improved on held-out fixtures from 0.876 to 0.962, and preflight was unchanged. The presentation has final results and a slide on observational limitations. [Talk assets](presentation/OUTLINE.md) · [Final audit](LATEST.md)
+- The retail frontier F1 proposal awaits approval. [Cost and design](analysis/RETAIL_FRONTIER_F1_PROPOSAL.md)

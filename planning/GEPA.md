@@ -16,3 +16,7 @@ Build or inspect without an API key, using the pinned τ² package environment:
 ```
 
 The search uses `gepa==0.1.4` and `truststore` in the isolated optimization environment. The harness requires an explicit `--execute`, a new output directory, and a dollar cap for billable calls. GPT-4.1 mini is listed as deprecated. Both task and reflection calls succeeded in the current search. [Run receipt and state](LATEST.md) · [OpenAI model catalog](https://developers.openai.com/api/docs/models/all)
+
+## Completed search
+
+The direct OpenAI ledger metered $1.1178395 with zero outstanding reservations. On 21 held-out intent cases the baseline scored 0.876 and the selected prompt scored 0.962. Three cases improved and one worsened. The paired task-clustered difference was +0.086 [−0.076, +0.276]. Preflight scored 1.000 for each prompt on all 14 held-out cases. The optimized prompts were evaluated on recorded fixtures with the frozen comparator and retry policy. Live v4 used the seed prompts. [Case-level confirmation](analysis/GEPA_CONFIRMATION_CASES.csv) · [Paired summary](analysis/V4_PRESENTATION_EVIDENCE.json) · [Search ledger output](../outputs/gepa_retail_da01f8e.log)

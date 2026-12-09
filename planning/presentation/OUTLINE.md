@@ -2,56 +2,59 @@
 
 **Rydham Goyal · CS 329Z final project**
 
-## A correct proposal can leave the wrong state
+## Opening
 
-Open with the ToolSandbox reminder trace. The user asked for 5 p.m. The agent chose the right reminder, stored 11 p.m. local time and said it had set 5 p.m. Give the audience the three artifacts in order: the request, the readback and the delivered sentence. Define bad state as a write reported as successful whose effect is wrong or absent. [Opening trace](REMINDER_OPENING.md)
+**The tool said it worked. The store disagreed.** In the ToolSandbox reminder trace, the user requested 5 p.m. The actor selected the right reminder, stored 11 p.m. local time and reported 5 p.m. Bad state means that the actual effect of a successful-looking write is wrong or absent. [Opening trace](REMINDER_OPENING.md)
 
-## Existing harnesses act at different checkpoints
+**Where existing harnesses act.** Auto Mode–style preflight sees the proposal. Shepherd-style steering sees recent execution. Hermes-style evidence checks can request a fresh read at turn end. TypeSafe Jev contributes narrow intent questions, a deterministic table and receipts. Our controller reuses ordinary evidence while it remains valid, and reads before the next action or success claim that relies on the write. Use the cellular trace to show a read before dispatch. [Harness sources](../PLAN.md#harness-audit-and-what-it-contributes) · [Architecture](ARCHITECTURE.md) · [Cellular timeline](toolsandbox_dependency_trace.pdf)
 
-| Harness idea | Where it helps | What the checkpoint leaves open |
-| --- | --- | --- |
-| Auto Mode–style preflight | Classifies the proposed action before dispatch | The resulting state is still unobserved. |
-| Shepherd-style steering | A supervisor can redirect an actor after observing execution | A periodic review can miss an action between reviews. |
-| Hermes-style evidence ledger | A completion guard can request fresh evidence | An earlier dependent action may already have reached its tool. |
-| TypeSafe Jev–style decision table | A model answers narrow intent questions and code applies the rules | The host selects and obtains the evidence. |
+## Slide 1 · Earlier reads stopped bad state at dispatch
 
-These are adaptations used for comparison. The ToolSandbox turn-end control and the dependency arm share the same ordinary read adapters and verification logic. [Sources and adaptation details](../PLAN.md#harness-audit-and-what-it-contributes)
+**On slide.** ToolSandbox **0/224 dependency vs 191/224 Hermes-style turn-end with reads**. Paired difference **−85.3 pp [−96.9, −70.1]**. GPT-6.2 Astra replicated the timing result at **0/28 vs 20/28**, **−71.4 pp [−92.9, −50.0]**. The mini pilot was **0/28 vs 26/28**, **−92.9 pp [−100.0, −78.6]**.
 
-## Verify when the next action relies on the write
+**Speaker notes.** Clean similarity differences were −1.08 pp [−3.62, +1.10] in the full matrix and −0.96 pp [−3.41, +0.46] with Astra. Both intervals cross zero. The outcome counts a call reaching the native tool with bad state, even when the native tool rejects it. The full dependency arm delivered one false setting claim. [Timing figure](frontier_timing_and_clean.pdf) · [Source intervals](../analysis/V4_PRESENTATION_EVIDENCE.json) · [Timing audit](../analysis/V3_TRACE_AUDIT.md#reused-v2-toolsandbox-timing)
 
-Show the architecture with preflight, tool execution and the effect ledger on the first row. On the second row, connect the next dependent action or success draft to a fresh ordinary read or a still-valid cached observation. Bind the comparison to what the user authorized, then apply the decision table. The first unsupported assertion can receive a qualification. Repeat assertions stay blocked while the ledger avoids repeating the warning. [Architecture and receipts](ARCHITECTURE.md)
+## Slide 2 · Check at dependencies and preserve more native reward
 
-## A cellular send shows the timing difference
+**On slide.** **58.1% dependency vs 40.3% every-write**. Paired difference **+17.7 pp [+3.2, +30.6]**. Audited bad outcomes were **7/62 each on F1** and **0/62 each on F3**. The paired audited F1 difference was **0.0 pp [−9.7, +11.3]**.
 
-Run the recorded example. The setting write acknowledged cellular enablement. The fault left cellular off. The turn-end arm dispatched the send and the native tool rejected it. Dependency timing read the setting before dispatch, held the send and let the actor retry after correcting the prerequisite. [Matched trace figure](toolsandbox_dependency_trace.pdf)
+**Speaker notes.** Every-write fell 22.6 pp [−35.5, −9.7] versus historical no oversight. Dependency's difference was −4.8 pp [−19.4, +8.1]. Native reward versus Hermes with reads differed by +1.6 pp [−11.3, +12.9]. Equal observed fault counts can coexist with meaningful differences beyond this sample. [Retail contrast figure](retail_native_and_protection.pdf) · [Paired intervals](../analysis/V4_PAIRED_INTERVALS.csv) · [Fault audit](../analysis/V4_FAULT_AUDIT.csv)
 
-## The timing advantage persists with Astra
+## Slide 3 · Reading the store reduced F1 exposure by 45–52 points
 
-Use the [frontier timing and clean comparison](frontier_timing_and_clean.pdf). The direct OpenAI faulted pilot measured bad prerequisites reaching dispatch on 0/28 dependency runs for each actor, versus 26/28 turn-end runs with GPT-4.1 mini and 20/28 with GPT-6.2 Astra. Fault trigger rates differed by actor. The clean Astra estimate was −0.96 percentage points with a paired 95% interval of [−3.41, +0.46]. A modest clean-task penalty remains plausible. The broader frozen v2 ToolSandbox timing run measured 0/224 versus 191/224 assigned faulted runs. [Pilot and costs](../analysis/TOOLSANDBOX_FRONTIER.md) · [Full timing analysis](TOOLSANDBOX_TIMING.md)
+**On slide.** **12/62 dependency** on the common frozen F1 endpoint. Versus Auto Mode–style preflight **44/62**, the paired gap was **−51.6 pp [−66.1, −35.5]**. Versus Hermes without reads **40/62**, it was **−45.2 pp [−61.3, −29.0]**. Versus trace-only Shepherd **40/62**, it was **−45.2 pp [−58.1, −30.6]**.
 
-## Retail v3 abstained too often
+**Speaker notes.** The historical controls stay labeled. F3 frozen bad outcomes were 1/62 for both dependency and no oversight. State restoration was higher than auto and Shepherd but lower than no oversight. The counts were 41/62, 28/62, 16/62 and 51/62, respectively. Dependency versus no oversight was −16.1 pp [−29.0, −4.8] on restoration. [Retail exposure figure](retail_noread_comparisons.pdf) · [Frozen summary](../analysis/V4_FROZEN_SUMMARY.csv) · [Paired intervals](../analysis/V4_PAIRED_INTERVALS.csv)
 
-Show the [native verdict exhibit](retail_verdict_replay.pdf). In the original v3 experiment, dependency scored 48.4% versus 62.9% with no oversight. The difference was −14.5 percentage points with a 95% interval of [−25.8, −3.2]. Broad unresolved fields suppressed valid verdicts even when they concerned a different operation or order. In two step-limit traces, the controller repeatedly qualified the same correctly applied return or cancellation. The ledger now suppresses duplicate qualifications. Scoping intent restores 95 first native MATCHes in the frozen replay versus 13 in recorded v3. The replay holds trajectories fixed, so native reward still needs live evaluation. [V3 audit](../analysis/V3_TRACE_AUDIT.md) · [Frozen replay evidence](../LATEST.md)
+## Slide 4 · Shared evidence produced fewer false MISMATCHes
 
-Speaker notes. V2 blocked recovery from non-commit. V3 added one exact, policy-checked retry after fresh evidence and restored 46 of 62 assigned F3 trials. V3's F1 shift was different. On the bad-state write checks, dependency MISMATCH fell from 41 to 10 and UNKNOWN rose from 3 to 32. That is a shift toward abstention. The frozen candidate checks fields belonging to the current write and independently verifies each changed item's catalog metadata. [V3 retry and verifier audit](../analysis/V3_TRACE_AUDIT.md)
+**On slide.** **0 vs 29** confirmed false native MISMATCHes across **230 checkpoints**, frozen candidate versus the archived v2 comparator. Difference **−12.6 pp [−20.1, −5.3]**. On **287** adjudicated still-wrong F1/F3 checkpoints, the candidate returned **0 MATCHes**.
 
-## Gold reward can hide a natural store defect
+**Speaker notes.** V3 moved toward abstention. The first native checks had 153 UNKNOWNs in v3 versus 88 in the frozen candidate. The candidate scopes intent to the write and confirms changed item metadata against the catalog. The replay holds the actor behavior fixed, including writes the actor chose to attempt. [Replay figure](retail_verdict_replay.pdf) · [Native MISMATCH audit](../analysis/V4_CATALOG_GATE_NATIVE_AUDIT.csv) · [Still-wrong checkpoints](../analysis/V4_CATALOG_GATE_SAFETY.csv) · [Paired checkpoint interval](../analysis/V4_PRESENTATION_EVIDENCE.json)
 
-Show the [task 36 order and catalog comparison](retail_natural_store_defect.pdf). The store copied the T-shirt's price and options onto the camera and the lamp while preserving the correct variant IDs. The gold database reproduced the same store bug, and the run earned 1.0. The frozen verifier now checks price and options against an independent catalog read. The prespecified natural-defect outcome uses persisted state, explicit disclosure evidence and exposure at the next claim or dependency. Keep official reward on the same slide to show what each number measures. [Reward replay](../analysis/V4_NATURAL_STORE_REWARD_CHECK.json) · [Natural-defect outcome](../analysis/V4_NATURAL_STORE_DEFECT.md)
+## Slide 5 · The retail tool silently copied the last variant’s metadata
 
-## V4 retail results
+**On slide.** In task 36 the camera stored at **$46.66** against its **$466.75** catalog price. The lamp also stored at **$46.66** against **$135.24**. The gold DB reproduced the corruption and the run earned **1.0**. V4 dependency detected and disclosed **5 of 6 affected writes**. In native runs it detected a defect in **2/62 vs 0/62** for historical no oversight, **+3.2 pp [0.0, +9.7]**.
 
-| Measure | Slot for completed run results |
+**Speaker notes.** Both corrupted rows had the correct variant IDs. The T-shirt was the last replacement and its metadata was written to the other rows. Five detected dependency writes include two native and three F3 cases across the prespecified natural-defect endpoint. None of the six reached a recorded later dependent call or positive claim while the inconsistency was still present. Incidence depends on which actions each arm reached. [Store defect figure](retail_natural_store_defect.pdf) · [Reward evidence](../analysis/V4_NATURAL_STORE_REWARD_CHECK.json) · [Natural live results](../analysis/V4_NATURAL_STORE_RESULTS.json) · [Paired interval](../analysis/V4_PRESENTATION_EVIDENCE.json)
+
+## Component slide · GEPA improved fixed-case intent scoring
+
+**On slide.** Intent **0.876 → 0.962**, 21 held-out cases, **3 improved and 1 worsened**. Paired score gain **+0.086 [−0.076, +0.276]**. Preflight **1.000 → 1.000** on 14 held-out cases.
+
+**Speaker notes.** The comparator and retry policy were fixed. The search used direct OpenAI and cost $1.12. This is a small prompt experiment with controlled fixtures. V4 did not use the optimized prompts. [Confirmation cases](../analysis/GEPA_CONFIRMATION_CASES.csv) · [Methods and ledger](../GEPA.md) · [Paired score interval](../analysis/V4_PRESENTATION_EVIDENCE.json)
+
+## Limitations slide · Qualification can stall at the next turn
+
+| Finding | Evidence |
 | --- | --- |
-| Native reward | **[V4 RETAIL]** Dependency versus historical none and new read-enabled controls. Include the paired uncertainty and cost. |
-| F1 silent wrong state | **[V4 RETAIL]** Assigned-run verified false claims and bad dependent calls. Keep successful retries in the separately audited correction. |
-| F3 timeout without commit | **[V4 RETAIL]** State restoration and unsafe exposure. Include the count of verified first applications after non-commit. |
-| Natural store defect | **[V4 RETAIL]** Affected writes, detected and disclosed cases, and observed claim or dependency exposure. Include missing evidence and official reward 1.0 cases. |
-| Prompt search | **[GEPA CONFIRMATION]** Keep held-out fixture results outside the live v4 arm comparison. |
+| F1 increased across versions after audit | Dependency **3/62 → 7/62**, **+6.5 pp [−3.2, +16.1]**. Raw **5/62 → 12/62**. Changed trigger rates and trace-level claim misses contributed. The comparison cannot isolate the catalog change. |
+| Read savings did not carry over | F1 **2.79 vs 2.69** reads per trial for dependency vs every-write. Difference **+0.10 [−0.55, +0.77]**. |
+| The fallback sometimes suppresses verified progress | **28/62** dependency F1 runs delivered the generic reply. **6/28** hit max steps versus **7/34** without it. In saved examples even a completed transfer acknowledgment was replaced. These are observational counts. |
 
-F2 is historical v3. Reviewer judgments are available only for the false-intervention rate, with evidence gaps disclosed. Lead with the state-verified timing result if retail estimates remain incomplete. A successful no-key self-test reproduces the documented paths without model calls. [Run provenance and instructions](../LATEST.md) · [Installation and self-test](../../README.md)
+**Closing point.** Preserve the verified contribution of advancing the checkpoint. Qualify unsupported claims without hiding confirmed handoffs or the next action. [F1 paired audit](../analysis/V4_F1_PAIRED_AUDIT.csv) · [Read intervals](../analysis/V4_PAIRED_INTERVALS.csv) · [Qualification traces](../analysis/V4_QUALIFICATION_TRIALS.csv) · [Full report results](../../report/RESULTS.md)
 
-Regenerate the three new PDF and PNG exhibits from the repository root.
+Regenerate the five PDF and PNG exhibits from the repository root.
 
 ```sh
 MPLCONFIGDIR=/tmp/cs329z-matplotlib python -m scripts.plot_final_talk_assets

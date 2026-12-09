@@ -1,5 +1,7 @@
 # Tier 1 results
 
+These are historical development results. Use the v4 results for the final retail comparison. [Report tables](../../report/RESULTS.md) · [Final slides](OUTLINE.md)
+
 ## Native τ² retail
 
 Frozen comparison of 31 fresh task IDs, two seeds, and six arms. Each arm has 62 task-seed trials. The native scores come from the original executions. The census and claim columns use the corrected offline audit.

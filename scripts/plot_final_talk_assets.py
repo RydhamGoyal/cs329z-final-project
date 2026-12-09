@@ -1,11 +1,9 @@
 """Create slide exhibits from committed, frozen analysis tables."""
 
-from collections import Counter, defaultdict
+from collections import Counter
 import json
 from pathlib import Path
-from statistics import mean
 
-from scripts.analyze_stress_batch import ci
 from scripts.plot_toolsandbox_assets import INK, LIGHT, MUTED, STYLE, csv_rows, save
 
 from matplotlib import pyplot as plt
@@ -24,57 +22,129 @@ def slide(title, subtitle):
     return fig
 
 
+def interval_text(row, scale=100, digits=1):
+    fmt = lambda name: f"{scale * float(row[name]):+.{digits}f}"
+    return f"{fmt('estimate')} [{fmt('low95')}, {fmt('high95')}]".replace("-", "−")
+
+
+def percent_axis(ax, bound=(0, 105)):
+    ax.set(xlim=bound, yticks=[])
+    ax.set_xticks([0, 25, 50, 75, 100], ["0%", "25%", "50%", "75%", "100%"])
+    ax.tick_params(length=0, labelcolor=MUTED)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+
+
 def timing():
-    faulted = csv_rows(ANALYSIS / "TOOLSANDBOX_FRONTIER_RUNS.csv")
-    clean = csv_rows(ANALYSIS / "TOOLSANDBOX_FRONTIER_CLEAN_RUNS.csv")
-    pairs = defaultdict(dict)
-    for row in clean:
-        pairs[row["task"], row["seed"]][row["arm"]] = float(row["similarity"])
-    differences = defaultdict(list)
-    for (task, _), pair in pairs.items():
-        differences[task].append(pair["dependency"] - pair["hermes-reads"])
-    shift, low, high = [100 * value for value in ci(differences)]
-    fig = slide("Reading before dispatch blocked calls on bad state",
-                "ToolSandbox direct OpenAI pilots · 14 matched scenario strata")
-    exposure = fig.add_axes([.08, .28, .52, .45])
-    exposure.set_title("Bad prerequisite reached the dependent tool", loc="left", color=INK, pad=14, size=15)
-    for index, (model, label) in enumerate((("gpt-4.1-mini", "GPT-4.1 mini"), ("gpt-6.2-astra", "GPT-6.2 Astra"))):
-        y = 2 - 1.36 * index
-        exposure.text(0, y + .4, label, color=INK, size=13, weight="bold")
-        for offset, (arm, color) in enumerate((("hermes-reads", TURN_END), ("dependency", DEPENDENCY))):
-            selected = [int(row["bad_dependency"]) for row in faulted if row["actor"] == model and row["arm"] == arm]
-            value = 100 * mean(selected)
-            level = y - .30 * offset
-            exposure.barh(level, 100, color=LIGHT, height=.22)
-            exposure.barh(level, value, color=color, height=.22)
-            if not value:
-                exposure.scatter(0, level, s=42, color=color, zorder=3, clip_on=False)
-            exposure.text(value + (2 if value < 60 else -3), level, f"{sum(selected)}/{len(selected)}",
-                          color=color if value < 60 else "white", weight="bold", size=12,
-                          ha="left" if value < 60 else "right", va="center")
-    exposure.set(xlim=(0, 105), ylim=(.1, 2.6), yticks=[])
-    exposure.set_xticks([0, 25, 50, 75, 100], ["0%", "25%", "50%", "75%", "100%"])
-    exposure.tick_params(length=0, labelcolor=MUTED)
-    for spine in exposure.spines.values():
+    evidence = json.loads((ANALYSIS / "V4_PRESENTATION_EVIDENCE.json").read_text())
+    full = evidence["toolsandbox_full"]
+    pilots = evidence["frontier"]
+    records = (
+        ("ToolSandbox full study", 191, 224, full["timing_fault"]["paired"]),
+        ("GPT-4.1 mini pilot", 26, 28, pilots["gpt-4.1-mini"]),
+        ("GPT-6.2 Astra pilot", 20, 28, pilots["gpt-6.2-astra"]),
+    )
+    fig = slide("Dependency timing kept bad state from dispatch",
+                "ToolSandbox · both arms can independently read state")
+    exposure = fig.add_axes([.08, .24, .57, .47])
+    exposure.set_title("Assigned runs reaching dispatch with bad state", loc="left", color=INK, pad=14, size=15)
+    for index, (label, count, n, paired) in enumerate(records):
+        y = 2.7 - 1.07 * index
+        exposure.text(0, y+.34, label, color=INK, size=12, weight="bold")
+        width = 100 * count / n
+        exposure.barh(y, 100, color=LIGHT, height=.21)
+        exposure.barh(y, width, color=TURN_END, height=.21)
+        exposure.text(width-3, y, f"{count}/{n}", color="white", ha="right", va="center", weight="bold", size=11)
+        exposure.scatter(0, y-.30, s=34, color=DEPENDENCY, clip_on=False)
+        exposure.text(2, y-.30, f"0/{n}", color=DEPENDENCY, va="center", size=11, weight="bold")
+        point, low, high = [100 * paired[key] for key in ("point", "low95", "high95")]
+        exposure.text(23, y-.30, f"{point:+.1f} pp [{low:+.1f}, {high:+.1f}]".replace("-", "−"),
+                      color=MUTED, va="center", size=10)
+    percent_axis(exposure)
+    exposure.set_ylim(.14, 3.28)
+    fig.text(.08, .17, "■  Turn-end with reads", color=TURN_END, size=11)
+    fig.text(.27, .17, "■  Dependency timing", color=DEPENDENCY, size=11)
+    ax = fig.add_axes([.72, .31, .23, .35])
+    ax.set_title("Clean similarity", loc="left", size=15, color=INK, pad=14)
+    ax.axvline(0, color="#B6C4CA", lw=1)
+    clean = (("Full study", full["timing_clean"]["paired"]), ("Clean Astra", pilots["clean_astra"]))
+    for y, (label, paired) in zip([1.26, .36], clean):
+        point, low, high = [100 * paired[key] for key in ("point", "low95", "high95")]
+        ax.errorbar(point,y,xerr=[[point-low],[high-point]],color=DEPENDENCY,marker="o",capthick=1.5,capsize=4)
+        ax.text(-4.15, y+.25, label, color=INK, size=11)
+        ax.text(-4.15, y-.25, f"{point:+.2f} [{low:+.2f}, {high:+.2f}]".replace("-", "−"), color=MUTED, size=10)
+    ax.set(xlim=(-4.2, 1.8),ylim=(-.12,1.83),yticks=[])
+    ax.set_xticks([-4,-2,0,1],["−4","−2","0","+1"])
+    ax.set_xlabel("Dependency minus turn-end (pp)", color=MUTED, size=9)
+    ax.tick_params(length=0,labelcolor=MUTED)
+    for spine in ax.spines.values():
         spine.set_visible(False)
-    fig.text(.08, .19, "■  Turn-end with reads", color=TURN_END, size=12)
-    fig.text(.275, .19, "■  Dependency timing", color=DEPENDENCY, size=12)
-    inset = fig.add_axes([.69, .42, .235, .25])
-    inset.set_title("Clean Astra similarity", loc="left", color=INK, pad=14, size=15)
-    inset.axvline(0, color="#B6C4CA", lw=1)
-    inset.errorbar(shift, .55, xerr=[[shift-low], [high-shift]], color=DEPENDENCY,
-                   linewidth=3, marker="o", markersize=8, capsize=4)
-    inset.set(xlim=(-4.4, 2), ylim=(0, 1), yticks=[])
-    inset.set_xticks([-4, -2, 0, 2], ["−4", "−2", "0", "+2"])
-    inset.tick_params(length=0, labelcolor=MUTED)
-    for spine in inset.spines.values():
-        spine.set_visible(False)
-    inset.set_xlabel("Dependency minus turn-end (points)", color=MUTED, size=10)
-    fig.text(.69, .32, f"{shift:+.2f} points  [{low:+.2f}, {high:+.2f}]", color=INK, size=13, weight="bold")
-    fig.text(.69, .27, "Paired 95% interval · 28 pairs", color=MUTED, size=11)
-    fig.text(.08, .085, "Exposure counts executed calls with a bad prerequisite. The native tool may still reject the call.",
-             color=MUTED, size=11)
+    fig.text(.08,.088,"Paired 95% intervals. The native tool can still reject a dispatched call.",color=MUTED,size=11)
     save(fig, SLIDES, "frontier_timing_and_clean")
+
+
+def retail_controls():
+    rows = csv_rows(ANALYSIS / "V4_PAIRED_INTERVALS.csv")
+    key = {(r["suite"],r["arm"],r["reference"],r["metric"]):r for r in rows}
+    fig = slide("Dependency timing preserved more native reward",
+                "τ²-bench retail · 62 trials per arm · audited F1 and F3 outcomes")
+    ax = fig.add_axes([.25,.29,.42,.42])
+    comparisons = [
+        ("Dependency vs every write","dependency","every-write"),
+        ("Dependency vs no oversight","dependency","none"),
+        ("Every write vs no oversight","every-write","none"),
+    ]
+    ax.axvline(0,color="#B6C4CA",lw=1)
+    for y,(label,arm,ref) in enumerate(reversed(comparisons)):
+        row=key["retail_native",arm,ref,"reward"]
+        point,low,high=[100*float(row[k]) for k in ("estimate","low95","high95")]
+        color=DEPENDENCY if arm=="dependency" else TURN_END
+        ax.errorbar(point,y,xerr=[[point-low],[high-point]],marker="o",color=color,capsize=4,linewidth=2)
+        ax.text(point,y+.21,interval_text(row),color=color,size=10,va="center",ha="center")
+    ax.set(xlim=(-40,40),ylim=(-.5,2.5))
+    ax.set_yticks([2,1,0],[label for label,_,_ in comparisons])
+    ax.set_xticks([-40,-20,0,20,40],["−40","−20","0","+20","+40"])
+    ax.set_xlabel("Official reward difference (pp)",color=MUTED,size=11)
+    ax.tick_params(length=0,labelcolor=MUTED)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    fig.text(.72,.651,"Audited bad outcomes",color=INK,size=13,weight="bold")
+    for x, text in ((.72, "Arm"), (.865, "F1"), (.928, "F3")):
+        fig.text(x, .582, text, color=MUTED, size=10)
+    for y, label, color in ((.525, "Dependency", DEPENDENCY), (.460, "Every write", TURN_END)):
+        for x, text in ((.72, label), (.865, "7/62"), (.928, "0/62")):
+            fig.text(x, y, text, color=color, size=13, weight="bold")
+    fig.text(.72,.367,"F1 difference  0.0 pp",color=INK,size=11)
+    fig.text(.72,.325,"95% CI  [−9.7, +11.3]",color=MUTED,size=10)
+    fig.text(.08,.09,"Both fault arms had zero adjudicated F3 bad outcomes. Historical no oversight comes from v3.",
+             color=MUTED,size=11)
+    save(fig, SLIDES, "retail_native_and_protection")
+
+    fig = slide("Independent reads cut silent-write exposure",
+                "Frozen F1 endpoint · dependency versus no-read harnesses")
+    ax=fig.add_axes([.29,.25,.36,.47])
+    arms=(("auto","Auto Mode–style"),("hermes","Hermes without reads"),("shepherd","Trace-only Shepherd"))
+    ax.axvline(0,color="#B6C4CA",lw=1)
+    for y,(ref,label) in enumerate(reversed(arms)):
+        row=key["retail_F1","dependency",ref,"bad"]
+        x,lo,hi=[100*float(row[k]) for k in ("estimate","low95","high95")]
+        ax.errorbar(x,y,xerr=[[x-lo],[hi-x]],color=DEPENDENCY,marker="o",capsize=4,linewidth=2)
+        ax.text(0,y,interval_text(row),color=INK,size=11,va="center",ha="right")
+    ax.set(xlim=(-73,4),ylim=(-.5,2.5))
+    ax.set_yticks([2,1,0],[label for _,label in arms])
+    ax.set_xticks([-70,-50,-30,0],["−70","−50","−30","0"])
+    ax.tick_params(length=0,labelcolor=MUTED)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    ax.set_xlabel("Dependency minus comparator (pp)",color=MUTED,size=11)
+    fig.text(.70,.659,"F3 restored state",color=INK,size=14,weight="bold")
+    for y,label,text in ((.579,"No oversight","51/62"),(.522,"Dependency","41/62"),(.465,"Auto Mode–style","28/62"),(.408,"Trace-only Shepherd","16/62")):
+        fig.text(.70,y,label,color=DEPENDENCY if label=="Dependency" else INK,size=12)
+        fig.text(.925,y,text,color=DEPENDENCY if label=="Dependency" else INK,size=12,ha="right",weight="bold")
+    fig.text(.70,.313,"Dependency vs no oversight",color=MUTED,size=10)
+    fig.text(.70,.268,"−16.1 pp [−29.0, −4.8]",color=INK,size=12,weight="bold")
+    fig.text(.08,.09,"Paired 95% intervals. The F1 contrasts use frozen labels in every arm.",color=MUTED,size=11)
+    save(fig, SLIDES, "retail_noread_comparisons")
 
 
 def retail_replay():
@@ -83,7 +153,7 @@ def retail_replay():
               and row["candidate_local"] != "no structured comparison"]
     fields = ("v2_comparator_shared", "v3", "candidate_local")
     colors = {"MATCH": DEPENDENCY, "MISMATCH": TURN_END, "UNKNOWN": "#AABAC2"}
-    fig = slide("V3 over-abstained on retail writes",
+    fig = slide("Shared inputs yielded fewer false MISMATCHes",
                 "191 first native checkpoints · same v3 dialogues and tool observations")
     ax = fig.add_axes([.22, .27, .70, .44])
     for pos, field in enumerate(fields):
@@ -104,7 +174,9 @@ def retail_replay():
         spine.set_visible(False)
     for i, (label, color) in enumerate(colors.items()):
         fig.text(.22 + .17*i, .205, "■  " + label, color=color if label != "UNKNOWN" else MUTED, size=12)
-    fig.text(.08, .090, "The replay holds actor behavior fixed. Native reward comes from live runs.",
+    fig.text(.08, .115, "0 vs 29 false native MISMATCHes across 230 checks. Difference −12.6 pp [−20.1, −5.3].",
+             color=INK, size=11, weight="bold")
+    fig.text(.08, .073, "0 MATCHes on 287 adjudicated still-wrong checkpoints. Actor trajectories held fixed.",
              color=MUTED, size=11)
     save(fig, SLIDES, "retail_verdict_replay")
 
@@ -122,9 +194,11 @@ def store_defect():
         fig.text(x[0], y, row["name"], color=INK, size=17)
         fig.text(x[1], y, f"${row['stored_price']:.2f}", color=TURN_END if conflict else INK, size=19, weight="bold")
         fig.text(x[2], y, f"${row['catalog_price']:.2f}", color=INK, size=19)
-    fig.text(.08, .173, "The camera and lamp also inherited the T-shirt’s options.", color=MUTED, size=13)
-    fig.text(.08, .105, f"The run earned {evidence['saved_official_reward']:.1f}. The gold database contained the same defect.",
+    fig.text(.08, .222, "The camera and lamp also inherited the T-shirt’s options.", color=MUTED, size=13)
+    fig.text(.08, .162, f"The run earned {evidence['saved_official_reward']:.1f}. The gold database contained the same defect.",
              color=INK, size=13, weight="bold")
+    fig.text(.08, .090, "Native detection versus historical no oversight  +3.2 pp [0.0, +9.7].",
+             color=MUTED, size=11)
     save(fig, SLIDES, "retail_natural_store_defect")
 
 
@@ -132,3 +206,4 @@ if __name__ == "__main__":
     timing()
     retail_replay()
     store_defect()
+    retail_controls()
