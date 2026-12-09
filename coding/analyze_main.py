@@ -16,7 +16,7 @@ from pathlib import Path
 
 from valid import infra_failure
 
-JOB = re.compile(r"main-(?P<harness>cc|codex)-(?P<model>luna|sol)-(?P<arm>shipped|loop|every)-(?P<cond>clean|f1)(-r(?P<round>\d+))?$")
+JOB = re.compile(r"(?P<block>main|hard)-(?P<harness>cc|codex)-(?P<model>luna|sol)-(?P<arm>shipped|loop|every)-(?P<cond>clean|f1)(-r(?P<round>\d+))?$")
 
 
 def seconds(start, end):
@@ -80,14 +80,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--jobs", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--block", default="main", choices=["main", "hard"])
     args = parser.parse_args()
     rows, invalid = [], []
     chosen = {}
-    for job in sorted(args.jobs.glob("main-*")):
+    for job in sorted(args.jobs.glob(f"{args.block}-*")):
         match = JOB.match(job.name)
         if not match or not job.is_dir():
             continue
-        meta = {k: v for k, v in match.groupdict().items() if k != "round"}
+        meta = {k: v for k, v in match.groupdict().items() if k not in ("round", "block")}
         for trial in sorted(job.iterdir()):
             if not (trial / "config.json").exists():
                 continue

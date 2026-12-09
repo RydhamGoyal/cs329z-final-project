@@ -31,10 +31,10 @@ CELLS = {
 CONCURRENCY = {"cc": 3, "codex": 3}
 
 
-def valid_tasks(jobs: Path, cell: str) -> set[str]:
+def valid_tasks(jobs: Path, cell: str, block: str = "main") -> set[str]:
     done = set()
-    for job in jobs.glob(f"main-{cell}*"):
-        if not job.is_dir() or not (job.name == f"main-{cell}" or job.name.startswith(f"main-{cell}-r")):
+    for job in jobs.glob(f"{block}-{cell}*"):
+        if not job.is_dir() or not (job.name == f"{block}-{cell}" or job.name.startswith(f"{block}-{cell}-r")):
             continue
         for trial in job.iterdir():
             config = trial / "config.json"
@@ -51,14 +51,17 @@ def main():
     parser.add_argument("--env", required=True)
     parser.add_argument("--round", type=int, required=True)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--block", default="main", choices=["main", "hard"])
     args = parser.parse_args()
-    tasks = json.loads((HERE / "tasks_40.json").read_text())
-    for cell, (harness, model, arm) in CELLS.items():
-        missing = [t for t in tasks if t not in valid_tasks(args.jobs, cell)]
+    tasks = json.loads((HERE / ("tasks_40.json" if args.block == "main" else "tasks_hard20.json")).read_text())
+    cells = CELLS if args.block == "main" else {k: v for k, v in CELLS.items()
+                                                 if k.startswith("cc-") and "every" not in k}
+    for cell, (harness, model, arm) in cells.items():
+        missing = [t for t in tasks if t not in valid_tasks(args.jobs, cell, args.block)]
         print(f"{cell}: {len(missing)} to run")
         if not missing or args.dry_run:
             continue
-        name = f"main-{cell}-r{args.round}"
+        name = f"{args.block}-{cell}-r{args.round}"
         cmd = [args.harbor, "run", "-p", "v2/tasks"]
         for task in missing:
             cmd += ["-i", task]
