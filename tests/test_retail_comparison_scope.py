@@ -327,7 +327,7 @@ def test_conflicting_extracted_order_in_an_accepted_bundle_abstains_without_refe
 
 def test_repeat_qualification_suppresses_the_claim_until_evidence_or_claim_changes():
     pytest.importorskip("tau2")
-    from selective_verify.retail_controller import RetailOversight
+    from selective_verify.retail_controller import REPEAT_NEXT_STEP, RetailOversight
 
     guard = RetailOversight("dependency", SimpleNamespace(), "test")
     effect = Pending("first", "cancel_pending_order", ("order_id", "#W1"), [],
@@ -341,9 +341,10 @@ def test_repeat_qualification_suppresses_the_claim_until_evidence_or_claim_chang
     text = "Your order has been cancelled."
     assert "can’t confirm" in guard.qualify_draft(text, verdicts, 10)
     guard.controller.supply(effect, deepcopy(effect.evidence))
-    assert guard.qualify_draft("Cancellation is complete.", verdicts, 12) == "I have no new update on that request."
+    repeated = guard.qualify_draft("Cancellation is complete.", verdicts, 12)
+    assert repeated.startswith("The order is still pending") and repeated.endswith(REPEAT_NEXT_STEP)
     assert len(actions) == 1
-    assert guard.receipts[-1]["decision"] == "suppress_repeated_claim"
+    assert guard.receipts[-1]["decision"] == "repeat_disclosure"
 
     guard.draft_claim_details = {effect.id: {"refund_completed": True}}
     assert "can’t confirm" in guard.qualify_draft("Your refund completed.", verdicts, 14)
@@ -361,7 +362,7 @@ def test_repeat_qualification_suppresses_the_claim_until_evidence_or_claim_chang
 
 def test_new_write_on_same_resource_qualifies_independently():
     pytest.importorskip("tau2")
-    from selective_verify.retail_controller import RetailOversight
+    from selective_verify.retail_controller import REPEAT_NEXT_STEP, RetailOversight
 
     guard = RetailOversight("dependency", SimpleNamespace(), "test")
     guard.intervention = lambda *args, **kwargs: None
@@ -371,7 +372,8 @@ def test_new_write_on_same_resource_qualifies_independently():
         guard.controller.register(effect)
         verdicts = [(effect, Verdict("UNKNOWN", "No independent result for the write"))]
         assert "couldn’t independently verify" in guard.qualify_draft("It has been cancelled.", verdicts, 2)
-        assert guard.qualify_draft("It has been cancelled.", verdicts, 4) == "I have no new update on that request."
+        repeated = guard.qualify_draft("It has been cancelled.", verdicts, 4)
+        assert "couldn’t independently verify" in repeated and repeated.endswith(REPEAT_NEXT_STEP)
 
 
 @pytest.mark.parametrize("value, expected, verdict", [
@@ -416,3 +418,18 @@ def test_exchange_checks_price_without_treating_original_order_lines_as_changed(
     assert compare_retail(tool, wrong, intent | CONFIRMED, full_fields=True).status == "MISMATCH"
     assert compare_retail(tool, {**state, "_visible_products": {}}, intent | CONFIRMED,
                           full_fields=True).status == "UNKNOWN"
+
+
+def test_policy_transfer_message_passes_through_even_when_a_write_is_unverified():
+    pytest.importorskip("tau2")
+    from selective_verify.retail_controller import TRANSFER_MESSAGE, RetailOversight
+
+    guard = RetailOversight("dependency", SimpleNamespace(), "test")
+    effect = Pending("first", "cancel_pending_order", ("order_id", "#W1"), [],
+                     evidence={**ORDER, "status": "pending"})
+    guard.controller.register(effect)
+    guard.active_effects[(effect.tool, effect.resource)] = effect
+    guard.ask = lambda *args: pytest.fail("the handoff must not reach the claim detector")
+    assert guard.draft_check(TRANSFER_MESSAGE) == ([], [])
+    assert guard.draft_check("you are being transferred to a human agent.  please hold on") == ([], [])
+    assert guard.qualify_draft(TRANSFER_MESSAGE, [], 3) == TRANSFER_MESSAGE

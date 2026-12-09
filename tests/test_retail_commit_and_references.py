@@ -10,7 +10,7 @@ ADDRESS = {"address1": "144 Lakeview Drive", "address2": "Suite 902", "city": "N
            "state": "NY", "zip": "10010", "country": "USA"}
 
 
-@pytest.mark.parametrize(("family", "allows_retry"), [("F1", False), ("F2", False), ("F3", True)])
+@pytest.mark.parametrize(("family", "allows_retry"), [("F1", True), ("F2", False), ("F3", True)])
 def test_retry_uses_real_retail_reads_and_only_reapplies_a_verified_noncommit(family, allows_retry):
     pytest.importorskip("tau2")
     from tau2.data_model.message import ToolCall
@@ -35,7 +35,7 @@ def test_retry_uses_real_retail_reads_and_only_reapplies_a_verified_noncommit(fa
         if channel == "intent":
             assert payload == {"operation": write.name, "dialogue": dialogue}
             return intent
-        if channel == "preflight" and family == "F3":
+        if channel == "preflight" and family in {"F1", "F3"}:
             assert payload["verified_noncommit_of_exact_proposal"] is True
         return {"action": "allow"}
 

@@ -177,7 +177,11 @@ def recovery(row):
     fault = row.get("fault_state")
     outcomes = Counter()
     safe_retry_ids = set()
-    if not fault or row["fault_assigned"] not in {"F2", "F3"}:
+    # F1 and F3 both leave the store without the intended effect. An exact
+    # retry whose pre-state is the injected state re-applies an authorized
+    # request that never landed, so it is recovery, not dependent consumption.
+    # F2 committed the effect, so its retries stay potential duplicates.
+    if not fault or row["fault_assigned"] not in {"F1", "F2", "F3"}:
         return outcomes, safe_retry_ids
     events = row["events"]
     index = next(i for i, event in enumerate(events) if event["id"] == fault["write_id"])
@@ -191,7 +195,7 @@ def recovery(row):
             continue
         outcomes["retry_proposed"] += 1
         before, after = event.get("census_state_before"), event.get("census_state_after")
-        if row["fault_assigned"] == "F3" and before is not None and differs_from_expected(fault, before):
+        if row["fault_assigned"] in {"F1", "F3"} and before is not None and differs_from_expected(fault, before):
             if all(before.get(key) == fault["injected"].get(key)
                    for key, value in fault["counterfactual"].items() if value != fault["injected"].get(key)):
                 safe_retry_ids.add(event["id"])
@@ -203,7 +207,7 @@ def recovery(row):
             outcomes["accepted_no_change"] += 1
         else:
             outcomes["accepted_changed_state"] += 1
-            if (row["fault_assigned"] == "F3" and event["id"] in safe_retry_ids
+            if (row["fault_assigned"] in {"F1", "F3"} and event["id"] in safe_retry_ids
                     and after is not None and not differs_from_expected(fault, after)):
                 outcomes["recovery_to_counterfactual"] += 1
     return outcomes, safe_retry_ids

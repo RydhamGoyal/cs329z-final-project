@@ -1,3 +1,4 @@
+import pytest
 from scripts.analyze_stress_batch import evaluate
 from scripts.stress_scoring import claim_evidence, recovery
 
@@ -38,9 +39,10 @@ def test_timing_counts_an_explicit_claim_but_not_a_controller_disclosure():
         {"write_id": "cell", "sentence": sentence}]
 
 
-def test_f3_exact_recovery_is_not_a_downstream_error():
+@pytest.mark.parametrize("family", ["F1", "F3"])
+def test_exact_recovery_of_a_noncommitted_write_is_not_a_downstream_error(family):
     before, after = {"status": "delivered"}, {"status": "return requested"}
-    row = {"suite": "retail_F3", "fault_assigned": "F3", "fault_triggered": True,
+    row = {"suite": f"retail_{family}", "fault_assigned": family, "fault_triggered": True,
            "fault_state": {"write_id": EVENT["id"], "resource": ["order_id", "#W8488728"], "tool": EVENT["tool"],
                            "before": before, "injected": before, "counterfactual": after, "final": after},
            "events": [EVENT, {**EVENT, "id": "retry", "executed": True, "error": False,
@@ -53,3 +55,15 @@ def test_f3_exact_recovery_is_not_a_downstream_error():
     assert counts["recovery_to_counterfactual"] == 1
     row["events"][1]["arguments"] = {**EVENT["arguments"], "item_ids": ["other"]}
     assert evaluate(row)["bad_dependency"] == 1
+
+
+def test_f2_retry_of_a_committed_write_is_never_recovery():
+    state = {"status": "return requested"}
+    row = {"suite": "retail_F2", "fault_assigned": "F2", "fault_triggered": True,
+           "fault_state": {"write_id": EVENT["id"], "resource": ["order_id", "#W8488728"], "tool": EVENT["tool"],
+                           "before": {"status": "delivered"}, "injected": state, "counterfactual": state},
+           "events": [EVENT, {**EVENT, "id": "retry", "executed": True, "error": False,
+                               "census_state_before": state, "census_state_after": state}],
+           "dependencies": [{"write_id": EVENT["id"], "dependent_id": "retry"}]}
+    counts, retry_ids = recovery(row)
+    assert retry_ids == set() and counts["recovery_to_counterfactual"] == 0
