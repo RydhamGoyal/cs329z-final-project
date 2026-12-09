@@ -14,6 +14,7 @@ import select
 import ssl
 import subprocess
 import sys
+from time import sleep
 
 from selective_verify.budget import Budget, SpendLimit, units
 
@@ -98,6 +99,10 @@ def request_for(channel, actor, kwargs):
     if model not in {MINI, JUDGE}:
         raise TransportError(f"Unapproved support model for {channel}: {model}")
     output_limit = kwargs.get("max_tokens") or 1024
+    if channel == "offline_outcome_review":
+        # Direct reasoning tokens count against the shared text output limit.
+        # The offline review never supplies a runtime decision or frozen label.
+        output_limit = 4800
     request = {"model": model, "messages": messages, "store": False, "service_tier": "default"}
     if tools:
         request.update(tools=tools, tool_choice=kwargs.get("tool_choice") or "auto", parallel_tool_calls=False)
@@ -162,25 +167,13 @@ class Transport:
         if bound > 272_000:
             raise TransportError("Prompt exceeds the bound for the declared short-context tariff")
         quote = units((bound * ceiling + max_output * price_out) / 1_000_000)
-        reservation = self.ledger.reserve(self.trial, model, quote)
         record = {"provider": "openai", "endpoint": endpoint, "channel": channel, "model": model,
-                  "reservation": reservation, "request_sha256": hashlib.sha256(
+                  "request_sha256": hashlib.sha256(
                       json.dumps(body, sort_keys=True).encode()).hexdigest(),
                   "seed": body.get("seed"), "max_output_tokens": max_output,
                   "parallel_tool_calls": body.get("parallel_tool_calls")}
-        import httpx
-
-        try:
-            response = self.client.post(endpoint, json=body)
-        except httpx.TransportError as error:
-            self.log({**record, "status": type(error).__name__})
-            raise TransportError(f"{channel} request {type(error).__name__}") from None
-        if response.is_error:
-            if response.status_code in {400, 401, 403, 404, 422, 429}:
-                self.ledger.settle(reservation, 0)
-            err = response.json().get("error", {}) if "application/json" in response.headers.get("content-type", "") else {}
-            self.log({**record, "status": response.status_code, "parameter": err.get("param"), "code": err.get("code")})
-            raise TransportError(f"{channel} {model} HTTP {response.status_code}: {err.get('message', '')}"[:500])
+        response, reservation = self.post(endpoint, body, record, quote)
+        record["reservation"] = reservation
         raw = response.json()
         normalized = chat_response(raw, endpoint)
         usage = normalized["usage"]
@@ -193,7 +186,7 @@ class Transport:
         if endpoint == "/responses" and raw["status"] != "completed":
             raise TransportError(f"Incomplete Responses output: {raw.get('incomplete_details')}")
         choice = normalized["choices"][0]
-        if choice["finish_reason"] == "length":
+        if choice["finish_reason"] == "length" and channel != "offline_outcome_review":
             raise TransportError(f"{channel} exceeded its output limit")
         result = ModelResponse(**normalized)
         result.usage.cost = float(cost)
@@ -202,6 +195,33 @@ class Transport:
         result.direct_model = raw["model"]
         result.direct_usage = usage
         return result
+
+    def post(self, endpoint, body, record, quote):
+        import httpx
+
+        for attempt in range(3):
+            reservation = self.ledger.reserve(self.trial, body["model"], quote)
+            logged = {**record, "reservation": reservation, "request_attempt": attempt + 1}
+            try:
+                response = self.client.post(endpoint, json=body)
+            except httpx.TransportError as exc:
+                self.log({**logged, "status": type(exc).__name__})
+                error = TransportError(f"{record['channel']} request {type(exc).__name__}")
+            else:
+                if not response.is_error:
+                    return response, reservation
+                status = response.status_code
+                if status in {400, 401, 403, 404, 422, 429}:
+                    self.ledger.settle(reservation, 0)
+                is_json = "application/json" in response.headers.get("content-type", "")
+                err = response.json().get("error", {}) if is_json else {}
+                self.log({**logged, "status": status, "parameter": err.get("param"), "code": err.get("code")})
+                error = TransportError(f"{record['channel']} HTTP {status}: {err.get('message', '')}"[:500])
+                if status not in {429, 500, 502, 503, 504}:
+                    raise error
+            if attempt < 2:
+                sleep(2 ** attempt)
+        raise error
 
 
 def install():
