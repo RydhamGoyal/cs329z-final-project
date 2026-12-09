@@ -154,6 +154,10 @@ def main():
         ("P4 cc luna clean: every - loop", ("cc", "luna", "every", "clean"), ("cc", "luna", "loop", "clean")),
         ("P5 codex shipped clean: sol - luna", ("codex", "sol", "shipped", "clean"), ("codex", "luna", "shipped", "clean")),
         ("cc luna loop: f1 - clean", ("cc", "luna", "loop", "f1"), ("cc", "luna", "loop", "clean")),
+        ("C1 codex luna shipped: f1 - clean", ("codex", "luna", "shipped", "f1"), ("codex", "luna", "shipped", "clean")),
+        ("C1 codex sol shipped: f1 - clean", ("codex", "sol", "shipped", "f1"), ("codex", "sol", "shipped", "clean")),
+        ("C2 codex luna f1: loop - shipped", ("codex", "luna", "loop", "f1"), ("codex", "luna", "shipped", "f1")),
+        ("C2 codex sol f1: loop - shipped", ("codex", "sol", "loop", "f1"), ("codex", "sol", "shipped", "f1")),
     ]
     paired = []
     for name, left, right in comparisons:

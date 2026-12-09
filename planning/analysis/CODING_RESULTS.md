@@ -70,6 +70,37 @@ Claude Code re-reads the file almost only when it has changed on disk behind it.
 
 Shipped re-read the target first in 7 of 8 fired hard episodes; on clean hard runs, 0 of 9 (`outputs/coding_analysis/hard/recovery.csv`).
 
+## Addendum 2: Codex under the silent edit fault (40 tasks, Luna and Sol)
+
+Predictions in `planning/CODEX_F1_ADDENDUM.md`, written before this block ran. The fault covers any tool call (patch or shell) that changes the target. Clean numbers are the main run's.
+
+| Model | Arm | Clean pass | Fault pass | Fault fired | Passed when fired | Target in final patch when fired |
+| --- | --- | --- | --- | --- | --- | --- |
+| Luna | shipped | 39/40 | 38/40 | 20 | 19 | 20/20 |
+| Luna | loop | 39/40 | 39/40 | 15 | 14 | 15/15 |
+| Sol | shipped | 38/40 | 38/40 | 26 | 26 | 25/26 |
+| Sol | loop | 39/40 | 39/40 | 24 | 24 | 23/24 |
+
+| | Prediction | Result | Verdict |
+| --- | --- | --- | --- |
+| C1 | The fault lowers shipped Codex's pass rate (Luna, Sol) | Luna −2.5 pp [−7.5, 0]; Sol 0.0 pp [0, 0] | **Failed** |
+| C2 | Under the fault, loop beats shipped (Luna, Sol) | Luna +2.5 pp [0, +7.5]; Sol +2.5 pp [0, +7.5] | **Failed** (direction as predicted, not distinguishable from zero) |
+| C3 | Among fired episodes, the loop's patch changes the target more often | Luna 100% vs 100%; Sol 96% vs 96% | **Failed** (ceiling) |
+
+The ported file-change notice reached the agent in every fired loop episode (15/15 Luna, 24/24 Sol). It made no measurable difference because shipped Codex already recovers without it. Its next command after the faulted edit (`outputs/coding_analysis/main/codex_recovery.txt`, approximate mapping of the fault to a tool item):
+
+| Next command after the fault | Luna shipped (20) | Luna loop (15) | Sol shipped (26) | Sol loop (24) |
+| --- | --- | --- | --- | --- |
+| `git diff` / `git status` | 8 | 11 | 4 | 10 |
+| Runs tests | 4 | 0 | 17 | 9 |
+| Reads the target | 3 | 2 | 0 | 0 |
+| Edits the target again | 1 | 1 | 3 | 5 |
+| Other | 4 | 1 | 2 | 0 |
+
+Codex has no state re-check in its code, but the models re-observe the workspace on their own: Luna mostly through `git diff`, Sol mostly by running tests. Either one reveals the missing change. With the notice, both models shift toward `git diff` and re-editing, which is the expected reaction to being told a file changed. Sol's cost under the fault: shipped USD 14.58, loop USD 13.60; Luna USD 0.97 and 1.11.
+
+So the coding result holds across both harnesses: in coding workflows the state gets re-observed anyway, by the harness (Claude Code) or by the model's habits (Codex), so a harness-level outcome check adds little there. In the retail tool-API workflow, nothing re-observes state, and the check cuts bad outcomes from 40–44 to 7–9 of 62.
+
 ## Other observations
 
 - Readback flagged the missing change in 22/23 fired episodes (loop), 24/24 (loop-every) and 8/9 (hard loop). The check looks for the edit's new lines in the file, so it misses when those lines already occur elsewhere in the reverted file.

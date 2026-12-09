@@ -59,6 +59,7 @@ def main():
     parser.add_argument("--block", default="main", choices=["main", "hard"])
     parser.add_argument("--only", help="comma list of cells to run (default: all of the block)")
     args = parser.parse_args()
+    args.jobs = args.jobs.resolve()  # harbor runs with cwd=<sbp>; a relative -o would land there
     tasks = json.loads((HERE / ("tasks_40.json" if args.block == "main" else "tasks_hard20.json")).read_text())
     cells = CELLS if args.block == "main" else {k: v for k, v in CELLS.items()
                                                  if k.startswith("cc-") and "every" not in k}
