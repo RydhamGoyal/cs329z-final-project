@@ -1,0 +1,83 @@
+"""Rerun every (cell, task) of the preregistered matrix that has no valid trial yet.
+
+    python coding/rerun_missing.py --jobs <jobs dir> --sbp <SWE-bench_Pro-os> --harbor <harbor> --env <.env> \
+        --round 2 [--dry-run]
+
+The first launch ran about 80 agents at once and most Codex trials ended on HTTP 429 from the
+model API. Reruns use lower concurrency. Job names get a -r<round> suffix; the analysis keeps the
+valid trial for each (cell, task).
+"""
+import argparse
+import json
+import os
+import subprocess
+from pathlib import Path
+
+from valid import infra_failure
+
+HERE = Path(__file__).resolve().parent
+CELLS = {
+    "cc-luna-shipped-clean": ("cc", "gpt-6-luna", ""),
+    "cc-luna-shipped-f1": ("cc", "gpt-6-luna", "fault"),
+    "cc-luna-loop-clean": ("cc", "gpt-6-luna", "readback,stop_tests"),
+    "cc-luna-loop-f1": ("cc", "gpt-6-luna", "fault,readback,stop_tests"),
+    "cc-luna-every-clean": ("cc", "gpt-6-luna", "readback,edit_tests"),
+    "cc-luna-every-f1": ("cc", "gpt-6-luna", "fault,readback,edit_tests"),
+    "codex-luna-shipped-clean": ("codex", "gpt-6-luna", ""),
+    "codex-luna-loop-clean": ("codex", "gpt-6-luna", "stop_tests"),
+    "codex-sol-shipped-clean": ("codex", "gpt-6.2-sol", ""),
+    "codex-sol-loop-clean": ("codex", "gpt-6.2-sol", "stop_tests"),
+}
+CONCURRENCY = {"cc": 3, "codex": 3}
+
+
+def valid_tasks(jobs: Path, cell: str) -> set[str]:
+    done = set()
+    for job in jobs.glob(f"main-{cell}*"):
+        if not job.is_dir() or not (job.name == f"main-{cell}" or job.name.startswith(f"main-{cell}-r")):
+            continue
+        for trial in job.iterdir():
+            config = trial / "config.json"
+            if config.exists() and infra_failure(trial) is None:
+                done.add(Path(json.loads(config.read_text())["task"]["path"]).name)
+    return done
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--jobs", type=Path, required=True)
+    parser.add_argument("--sbp", type=Path, required=True)
+    parser.add_argument("--harbor", required=True)
+    parser.add_argument("--env", required=True)
+    parser.add_argument("--round", type=int, required=True)
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+    tasks = json.loads((HERE / "tasks_40.json").read_text())
+    for cell, (harness, model, arm) in CELLS.items():
+        missing = [t for t in tasks if t not in valid_tasks(args.jobs, cell)]
+        print(f"{cell}: {len(missing)} to run")
+        if not missing or args.dry_run:
+            continue
+        name = f"main-{cell}-r{args.round}"
+        cmd = [args.harbor, "run", "-p", "v2/tasks"]
+        for task in missing:
+            cmd += ["-i", task]
+        cmd += ["-e", "modal", "-n", str(CONCURRENCY[harness])]
+        if harness == "cc":
+            cmd += ["-a", "sv_agents:SVClaudeCode", "-m", "openrouter/openai/gpt-6-luna",
+                    "--base-url", "https://openrouter.ai/api", "--api-key-name", "OPENROUTER_API_KEY",
+                    "--ak", "version=2.1.340", "--ak", "reasoning_effort=high",
+                    "--ak", "disallowed_tools=WebFetch,WebSearch", "--allow-agent-host", "openrouter.ai"]
+        else:
+            cmd += ["-a", "sv_agents:SVCodex", "-m", f"openai/{model}",
+                    "--ak", f"config={HERE / 'configs' / 'codex_openai.toml'}", "--allow-agent-host", "api.openai.com"]
+        cmd += ["--env-file", args.env, "-o", str(args.jobs), "--job-name", name, "-y", "-q"]
+        env = {**os.environ, "SVLOOP_ARM": arm,
+               "PYTHONPATH": f"{HERE / 'tooling'}:{args.sbp / 'v2' / 'tooling'}"}
+        log = open(args.jobs / f"{name}.log", "w")
+        subprocess.Popen(cmd, cwd=args.sbp, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        print(f"  launched {name}")
+
+
+if __name__ == "__main__":
+    main()
