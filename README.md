@@ -1,10 +1,25 @@
-# CS329Z Final Project
+# Dependency-timed outcome verification
 
-I built an AI customer-service agent that handles retail tasks in [tau2-bench](https://github.com/sierra-research/tau2-bench). When the agent changes an order, my system can read the order back and check whether the change matches what the customer asked for. I compare several ways of deciding when to check, including checking every change and checking only changes that appear risky. The setup below pins tau2-bench to commit `033bf082f48e4a3c6a1256208e93cf2ce9c3bb6f`. I did not change its source code.
+Rydham Goyal · CS 329Z final project
 
-**Midway snapshot:** I ran 70 benchmark trials and built a viewer with five examples. In one held-out set, checking risky changes made 14 readbacks and completed 2 of 5 tasks. The agent with no checks made no readbacks and completed 3 of 5. Across three held-out seeds, both approaches completed 10 of 15 tasks. These results do not show a reliability gain yet.
+This tool-boundary controller checks whether a write that appears successful actually changed the store as the user authorized. It uses ordinary reads before a dependent action or success claim, and reuses the evidence while it stays valid. The evaluations use a pinned, unpatched [τ²-bench](https://github.com/sierra-research/tau2-bench) checkout for retail and a separate ToolSandbox timing study. [Final results](report/RESULTS.md) · [Controller architecture](planning/presentation/ARCHITECTURE.md)
 
-## Install and run the no-key self-test
+## Install, test and replay without an API key
+
+Use Python 3.12 and [uv](https://docs.astral.sh/uv/). With this project cloned, run the following commands from its root. They install τ²-bench as a sibling checkout at the recorded revision. Dependency installation downloads packages and benchmark data. The tests and replays make zero model requests and require no `.env`.
+
+```sh
+git clone https://github.com/sierra-research/tau2-bench.git ../tau2-bench
+git -C ../tau2-bench checkout 033bf082f48e4a3c6a1256208e93cf2ce9c3bb6f
+(cd ../tau2-bench && uv sync --extra dev --frozen && uv run --frozen tau2 check-data)
+uv pip install --python ../tau2-bench/.venv/bin/python --no-deps .
+export PYTHONPATH="$PWD:$(cd ../tau2-bench && pwd)/src"
+export LITELLM_LOCAL_MODEL_COST_MAP=True
+../tau2-bench/.venv/bin/python -m pytest -q tests
+../tau2-bench/.venv/bin/selective-verify self-test
+../tau2-bench/.venv/bin/python -m selective_verify.run_tier1 \
+  --replay outputs/tier1/development_v2/34_42_native_dependency.json
+```
 
 The installable package contains the shared controller and a recorded τ² fault
 example for six policies. The replay runs the real benchmark tools, consumes the
@@ -15,28 +30,11 @@ Replay makes zero provider requests. In this recorded shipping-address case, the
 correct controller response is disclosure because the retail policy allows a
 single change per order.
 
-After setting up the pinned τ² checkout below, run these commands from the
-project folder:
-
-```sh
-uv pip install --python ../tau2-bench/.venv/bin/python --no-deps .
-../tau2-bench/.venv/bin/selective-verify self-test
-```
-
 Use `--json` for a machine-readable scorecard and `--trace PATH` to replay a
 custom recording with its compatible controller revision. The bundled fixture
 comes from the archived Tier 1 runs in commit `4bd63eb`. The separate expanded
 [ToolSandbox timing notes](planning/presentation/TOOLSANDBOX_TIMING.md) identify
 the simulator and controller commits used for the timing slides.
-
-A live retail trial uses the pinned τ² setup, a project API key, and an output
-file. It incurs model charges.
-
-```sh
-../tau2-bench/.venv/bin/python -m selective_verify.run_tier1 \
-  --task-id 5 --arm dependency --seed 42 --family F3 \
-  --target return_delivered_order_items --offline-review --out outputs/live_retail.json
-```
 
 ## Hermes host plugin
 
@@ -93,15 +91,7 @@ cd demo
 vercel deploy --prod
 ```
 
-## Setup
-
-Use Python 3.12 and [uv](https://docs.astral.sh/uv/). Clone tau2 as a sibling of this project folder, then install its frozen lockfile:
-
-```bash
-git clone https://github.com/sierra-research/tau2-bench.git ../tau2-bench
-git -C ../tau2-bench checkout 033bf082f48e4a3c6a1256208e93cf2ce9c3bb6f
-(cd ../tau2-bench && uv sync --extra dev --frozen && uv run --frozen tau2 check-data)
-```
+## Optional paid runs
 
 Create a private `.env` in this project folder from `.env.example` and set `OPENROUTER_API_KEY` for the course-credit configuration. The runner loads this file explicitly. Do not commit it. To check authentication without a model call:
 
@@ -109,25 +99,15 @@ Create a private `.env` in this project folder from `.env.example` and set `OPEN
 ../tau2-bench/.venv/bin/python scripts/check_openrouter_key.py
 ```
 
-All commands below run from this project folder. Define the benchmark import path once per Terminal session:
+Run commands from the project root with the environment variables set in the install section. A single F3 trial incurs model charges.
 
-```bash
-export PYTHONPATH="$PWD:$(cd ../tau2-bench && pwd)/src"
+```sh
+../tau2-bench/.venv/bin/python -m selective_verify.run_tier1 \
+  --task-id 5 --arm dependency --seed 42 --family F3 \
+  --target return_delivered_order_items --offline-review --out outputs/live_retail.json
 ```
 
-## Tests and a single official run
-
-```bash
-../tau2-bench/.venv/bin/python -m pytest -q tests
-../tau2-bench/.venv/bin/python -m scripts.real_tool_fault
-../tau2-bench/.venv/bin/python -m selective_verify.run \
-  --task-id 34 --policy risk --model openrouter/openai/gpt-4.1-mini \
-  --out outputs/smoke_task34_risk.json
-```
-
-The tests and `scripts.real_tool_fault` require no API key. The last command incurs model charges and writes an official tau2 reward and structured trace. Each model-backed run uses at most 40 orchestrator steps and a 180-second timeout.
-
-## Reproduce the experiments
+## Reproduce the midway experiments
 
 The development suite is task IDs `34, 22, 72, 41, 87` from tau2's train split. The held-out suite is `17, 42, 71, 97, 102` from its test split. These tasks have reference writes and empty natural-language assertions, so the unchanged official `EvaluationType.ALL` evaluator does not require a separate judge model. This convenience subset limits generality.
 
@@ -160,21 +140,16 @@ The viewer reads saved JSON traces. It shows customer instructions, state-changi
 
 ## Final controller and benchmark replay
 
-The final controller checks supported effects against intent grounded in the user's dialogue. It checks before a dependent write or a success claim and can disclose an irreversible mismatch. The separate Tier 1 runner preserves the midway experiment commands above.
+The final controller checks supported effects against intent grounded in the user's dialogue. It checks before a dependent write or a success claim and can disclose an irreversible mismatch. The Tier 1 runner supports both recorded replay and paid retail trials.
 
-With the pinned τ² environment and import path from Setup, run one final-controller trial using the project OpenRouter key:
+With the pinned τ² environment and import path from the install section, run one final-controller trial using the project OpenRouter key:
 
 ```bash
 ../tau2-bench/.venv/bin/python -m selective_verify.run_tier1 \
   --task-id 34 --arm dependency --seed 42 --out outputs/final_task34.json
 ```
 
-Replay a saved final trial in order without a model key. The command checks the saved calls, delivered dialogue, and final database state against a fresh execution of the ordinary benchmark tools.
-
-```bash
-../tau2-bench/.venv/bin/python -m selective_verify.run_tier1 \
-  --replay outputs/tier1/development_v2/34_42_native_dependency.json
-```
+The no-key replay in the install section checks the saved calls, delivered dialogue and final database state against a fresh execution of the ordinary benchmark tools. Run `../tau2-bench/.venv/bin/python -m scripts.real_tool_fault` for an additional local demonstration. Its expected verifier verdict is `FAIL` because the stored address is wrong.
 
 The ToolSandbox timing adapter has a separate keyless replay. With the pinned ToolSandbox environment, run `python -m scripts.replay_toolsandbox_timing outputs/tier1/timing_v2/send_message_with_contact_content_cellular_off_dependency_42_fault`. This case includes the verification hold, setting repair, and successful send. Replay compares final settings and message content after removing native random IDs and timestamps.
 
@@ -193,6 +168,6 @@ python3 -m scripts.analyze_tier1 --baseline outputs/tier1/heldout \
 
 `selective_verify/core.py` overrides tau2's synchronous `Orchestrator._execute_tool_calls` seam. Tau2's `tool_mutates_state` metadata classifies writes; readback uses ordinary retail read tools. The deterministic score uses impact, downstream dependence, irreversibility, and outcome uncertainty with weights `.35/.25/.20/.20`. A selected write gets pre/post readback, and the verifier returns `PASS`, `FAIL`, or `INCONCLUSIVE`. A `FAIL` gives the actor one correction opportunity. The verifier sees only user-visible dialogue and ordinary tool evidence, never task gold or reward. Final-only verification happens after task completion and cannot affect reward.
 
-The current verifier has narrow rules for user-stated street addresses and cancellation. Item changes and implicit addresses are often `INCONCLUSIVE`. The uncertainty feature is static for successful tool responses, and weights are manually set rather than learned. No natural `FAIL` was detected in the seed-42 suites; observed success differences cannot be causally attributed to verification. OpenRouter/LiteLLM did not report actual USD charges, so cost fields use public list-price estimates. A Shepherd-inspired AI-supervisor baseline remains future work; this is not a Shepherd reproduction.
+The midway verifier had narrow rules for user-stated street addresses and cancellation. Item changes and implicit addresses were often `INCONCLUSIVE`. The uncertainty feature was static for successful tool responses, and weights were manually set. The seed-42 suites recorded zero natural `FAIL` verdicts. Their cost fields use public list-price estimates. The [final results](report/RESULTS.md) cover the later baselines and the seven supported retail writes.
 
 The comparison tables and run configurations are stored with the saved traces under `outputs/benchmark_final_dev`, `outputs/benchmark_heldout`, and `outputs/benchmark_repeats`.
