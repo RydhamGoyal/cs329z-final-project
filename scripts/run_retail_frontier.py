@@ -379,7 +379,10 @@ def run_matrix(args, out):
                         print(name, flush=True)
                     if not errors and (next_row := next(pending, None)) is not None:
                         inflight[submit(next_row)] = next_row
-                progress("paused" if errors else args.stage)
+                if errors:
+                    progress("paused")
+                else:
+                    progress("smoke" if args.stage == "smoke" else "running")
         if errors:
             print(json.dumps(errors), flush=True)
             return 1
