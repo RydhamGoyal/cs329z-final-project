@@ -38,6 +38,12 @@
 
 **Speaker notes.** Both corrupted rows had the correct variant IDs. The T-shirt was the last replacement and its metadata was written to the other rows. Five detected dependency writes include two native and three F3 cases across the prespecified natural-defect endpoint. None of the six reached a recorded later dependent call or positive claim while the inconsistency was still present. Incidence depends on which actions each arm reached. [Store defect figure](retail_natural_store_defect.pdf) · [Reward evidence](../analysis/V4_NATURAL_STORE_REWARD_CHECK.json) · [Natural live results](../analysis/V4_NATURAL_STORE_RESULTS.json) · [Paired interval](../analysis/V4_PRESENTATION_EVIDENCE.json)
 
+## Replication slide · Both retail actors made fewer false claims with verification
+
+**On slide.** Against no oversight, dependency had **1/14 vs 4/14** on Astra and **0/14 vs 8/14** on mini after adjudicating frozen positives. The paired differences were **−21.4 pp [−42.9, −7.1]** and **−57.1 pp [−78.6, −35.7]**. The four-arm exhibit includes Auto Mode–style preflight and Hermes with reads.
+
+**Speaker notes.** Seven retail tasks crossed two seeds on direct OpenAI. The positive-label audit favored Hermes with reads by one Astra trial and tied on mini. A separate check added missed Astra claims and brought both Astra reading arms to **1/14**, paired difference **0.0 pp [−21.4, +21.4]**. Trigger rates varied. The F1-only block supports reading the store with a stronger actor. ToolSandbox is the controlled comparison for dispatch timing. [Replication exhibit](retail_frontier_f1.pdf) · [Paired results](../analysis/RETAIL_FRONTIER_F1_PAIRED.csv) · [Missed claims](../analysis/RETAIL_FRONTIER_F1_MISSED_EVIDENCE.json)
+
 ## Component slide · GEPA improved fixed-case intent scoring
 
 **On slide.** Intent **0.876 → 0.962**, 21 held-out cases, **3 improved and 1 worsened**. Paired score gain **+0.086 [−0.076, +0.276]**. Preflight **1.000 → 1.000** on 14 held-out cases.
@@ -54,7 +60,7 @@
 
 **Closing point.** Preserve the verified contribution of advancing the checkpoint. Qualify unsupported claims without hiding confirmed handoffs or the next action. [F1 paired audit](../analysis/V4_F1_PAIRED_AUDIT.csv) · [Read intervals](../analysis/V4_PAIRED_INTERVALS.csv) · [Qualification traces](../analysis/V4_QUALIFICATION_TRIALS.csv) · [Full report results](../../report/RESULTS.md)
 
-Regenerate the five PDF and PNG exhibits from the repository root.
+Regenerate the PDF and PNG exhibits from the repository root.
 
 ```sh
 MPLCONFIGDIR=/tmp/cs329z-matplotlib python -m scripts.plot_final_talk_assets

@@ -115,4 +115,10 @@ Run a small balanced live comparison before the full matrix. Use measured spend 
 
 - The v4 matrix completed 930/930 trials at $26.91 metered. The frozen join uses 558 historical v3 controls and leaves the raw archives intact. Dependency finished 36/62 native versus 25/62 for every-write (+17.7 pp, paired 95% interval [+3.2, +30.6]). The reading-arm fault audit found 7/62 audited F1 and 0/62 F3 in each of those two arms. [Report tables](../report/RESULTS.md)
 - GEPA finished for $1.12. Intent improved on held-out fixtures from 0.876 to 0.962, and preflight was unchanged. The presentation has final results and a slide on observational limitations. [Talk assets](presentation/OUTLINE.md) · [Final audit](LATEST.md)
-- The retail frontier F1 proposal awaits approval. [Cost and design](analysis/RETAIL_FRONTIER_F1_PROPOSAL.md)
+- The subsequent retail frontier block added Auto Mode–style preflight for both actors and kept the frozen v4 runtime. [Cost and design](analysis/RETAIL_FRONTIER_F1_PROPOSAL.md)
+
+## Dec 8, retail frontier F1 complete
+
+- All 112 direct OpenAI trials finished at $8.46 metered, plus $1.28 reserved for one unresolved request. The shared hard cap was $60. The accepted matched smoke is included in the matrix. [Ledger and trial hashes](analysis/RETAIL_FRONTIER_F1_RECEIPT.json)
+- After the frozen positive-label audit, dependency versus no oversight was 1/14 versus 4/14 on Astra and 0/14 versus 8/14 on mini. Adding confirmed missed claims gave both Astra reading arms 1/14. The final report includes all four arms, paired intervals, trigger counts, reads and cost. [Retail frontier results](../report/RESULTS.md#direct-openai-retail-f1-replication)
+- The revised README passed in a keyless independent clone with 150 tests, six packaged replays and the standalone replay. [Turn report](LATEST.md)

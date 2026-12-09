@@ -1,6 +1,6 @@
-# Proposed direct OpenAI retail F1 replication
+# Direct OpenAI retail F1 replication design
 
-**Approval pending.** Test whether GPT-6.2 Astra still benefits from dependency-timed verification in retail after observing the ToolSandbox timing result. Keep the frozen v4 comparator, retry policy and seed prompts across arms. Use the direct OpenAI provider for both actors. Keep the simulator and oversight on GPT-4.1 mini and the offline evaluator on GPT-5.4 mini, as in the corresponding retail experiment. Freeze the transport adapter and output ceilings before billing.
+Test whether GPT-6.2 Astra still benefits from dependency-timed verification in retail after the ToolSandbox timing result. Keep the frozen v4 comparator, retry policy and seed prompts across arms. Use direct OpenAI for both actors. Keep the simulator and oversight on GPT-4.1 mini and the offline evaluator on GPT-5.4 mini. The approved four-arm design below supersedes the original three-arm proposal.
 
 ## Small balanced block
 
@@ -14,4 +14,4 @@ The matched saved v4 and historical-control cells used **3,607,825 actor input t
 
 ## Approved four-arm amendment
 
-The approved block adds **Auto Mode–style preflight** for both actors. This yields **112 trials** and an **eight-trial smoke block** on task 33, seed 42, counted within the total. Repricing 56 saved trajectories per actor yields **$40.97 for Astra plus $2.82 for mini**, or **$43.79 total**, below the $50 launch threshold. The estimate includes oversight and review. The shared hard cap is **$60** across the smoke and detached remainder. The actor uses serial Responses calls. Supporting roles use direct OpenAI Chat Completions with the same model roles and any seed supplied by the benchmark. [Four-arm saved cost inputs](RETAIL_FRONTIER_F1_FOUR_ARM_COST_INPUTS.csv)
+The approved block adds **Auto Mode–style preflight** for both actors. This yields **112 trials** and an **eight-trial smoke block** on task 33, seed 42, counted within the total. Repricing 56 saved trajectories per actor yields **$40.97 for Astra plus $2.82 for mini**, or **$43.79 total**, below the $50 launch threshold. The estimate includes oversight and review. The shared hard cap is **$60** across the smoke and detached remainder. The actor uses serial Responses calls. Supporting roles use direct OpenAI Chat Completions with the same model roles and any seed supplied by the benchmark. The audit covers frozen positives for all four arms. [Four-arm saved cost inputs](RETAIL_FRONTIER_F1_FOUR_ARM_COST_INPUTS.csv)

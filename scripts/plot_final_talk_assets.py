@@ -202,8 +202,55 @@ def store_defect():
     save(fig, SLIDES, "retail_natural_store_defect")
 
 
+def retail_frontier():
+    summary = {(row["actor"], row["arm"]): row
+               for row in csv_rows(ANALYSIS / "RETAIL_FRONTIER_F1_SUMMARY.csv")}
+    pairs = {(row["actor"], row["reference"]): row
+             for row in csv_rows(ANALYSIS / "RETAIL_FRONTIER_F1_PAIRED.csv")
+             if row["arm"] == "dependency" and row["metric"] == "audited_bad" and row["reference"]}
+    fig = slide("Silent wrong writes with two retail actors",
+                "Direct OpenAI · frozen v4 runtime · 7 tasks × 2 seeds per actor and arm")
+    arms = (("none", "No oversight"), ("auto", "Auto Mode–style"),
+            ("hermes-reads", "Hermes with reads"), ("dependency", "Dependency"))
+    actors = (("gpt-6.2-astra", "GPT-6.2 Astra"), ("gpt-4.1-mini", "GPT-4.1 mini"))
+    columns = (.29, .43)
+    fig.text(.08, .722, "Audited bad trials", color=INK, size=15, weight="bold")
+    for x, (_, label) in zip(columns, actors):
+        fig.text(x, .646, label, color=MUTED, size=11, ha="center")
+    for index, (arm, label) in enumerate(arms):
+        y = .555 - .091 * index
+        color = DEPENDENCY if arm == "dependency" else INK
+        fig.text(.08, y, label, color=color, size=12, weight="bold" if arm == "dependency" else "normal")
+        for x, (actor, _) in zip(columns, actors):
+            row = summary[actor, arm]
+            fig.text(x, y, f"{row['audited_bad']}/{row['assigned']}", color=color, size=15,
+                     ha="center", weight="bold")
+    ax = fig.add_axes([.55, .27, .37, .40])
+    ax.set_title("Dependency minus comparator", loc="left", size=15, color=INK, pad=27)
+    ax.axvline(0, color="#B6C4CA", lw=1)
+    for y, (arm, label) in zip((2, 1, 0), arms):
+        ax.text(-99, y+.23, label, color=INK, size=10)
+        for (actor, _), offset, color in zip(actors, (-.02, -.22), (DEPENDENCY, TURN_END)):
+            row = pairs[actor, arm]
+            point, low, high = [100 * float(row[k]) for k in ("estimate", "low95", "high95")]
+            ax.errorbar(point, y+offset, xerr=[[point-low], [high-point]], marker="o",
+                        color=color, capsize=3, linewidth=1.6)
+    ax.set(xlim=(-100, 100), ylim=(-.50, 2.50), yticks=[])
+    ax.set_xticks([-100, -50, 0, 50, 100])
+    ax.set_xlabel("Paired difference in percentage points, 95% CI", color=MUTED, size=10)
+    ax.tick_params(length=0, labelcolor=MUTED)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    fig.text(.55, .17, "●  GPT-6.2 Astra", color=DEPENDENCY, size=10)
+    fig.text(.71, .17, "●  GPT-4.1 mini", color=TURN_END, size=10)
+    fig.text(.08, .09, "Positive-label audit of the frozen endpoint. Missed claims are reported separately.",
+             color=MUTED, size=11)
+    save(fig, SLIDES, "retail_frontier_f1")
+
+
 if __name__ == "__main__":
     timing()
     retail_replay()
     store_defect()
     retail_controls()
+    retail_frontier()
