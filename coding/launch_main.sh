@@ -10,14 +10,14 @@ CC_VERSION=2.1.340
 N=8
 
 cc() {  # name, SVLOOP_ARM
-  (cd "$SBP" && SVLOOP_ARM="$2" PYTHONPATH="$HERE/tooling" nohup "$HARBOR" run -p v2/tasks $TASKS -e modal -n $N \
+  (cd "$SBP" && SVLOOP_ARM="$2" PYTHONPATH="$HERE/tooling:$SBP/v2/tooling" nohup "$HARBOR" run -p v2/tasks $TASKS -e modal -n $N \
     -a sv_agents:SVClaudeCode -m openrouter/openai/gpt-6-luna --base-url https://openrouter.ai/api \
     --api-key-name OPENROUTER_API_KEY --ak version=$CC_VERSION --ak reasoning_effort=high \
     --ak disallowed_tools=WebFetch,WebSearch --allow-agent-host openrouter.ai --env-file "$ENVF" \
     -o "$JOBS" --job-name "$1" -y -q > "$JOBS/$1.log" 2>&1 &)
 }
 codex() {  # name, model, SVLOOP_ARM
-  (cd "$SBP" && SVLOOP_ARM="$3" PYTHONPATH="$HERE/tooling" nohup "$HARBOR" run -p v2/tasks $TASKS -e modal -n $N \
+  (cd "$SBP" && SVLOOP_ARM="$3" PYTHONPATH="$HERE/tooling:$SBP/v2/tooling" nohup "$HARBOR" run -p v2/tasks $TASKS -e modal -n $N \
     -a sv_agents:SVCodex -m "openai/$2" --ak config="$HERE/configs/codex_openai.toml" \
     --allow-agent-host api.openai.com --env-file "$ENVF" \
     -o "$JOBS" --job-name "$1" -y -q > "$JOBS/$1.log" 2>&1 &)
