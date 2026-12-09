@@ -66,11 +66,40 @@ def classify(trial, target):
     return "nothing"
 
 
+TEST_PATH = re.compile(r"(^|/)(tests?|testing|spec)/|(^|/)test_[^/]*\.py$|_test\.py$|conftest\.py$")
+
+
+def fault_target(task_dir):
+    """Same rule as tooling/sv_agents.py: first non-test file the reference patch modifies."""
+    diff = (task_dir / "solution" / "gold_patch.diff").read_text(errors="replace")
+    for block in re.split(r"(?m)^(?=diff --git )", diff):
+        header = re.match(r"diff --git a/(\S+) b/(\S+)", block)
+        if not header or "new file mode" in block or "deleted file mode" in block:
+            continue
+        if not TEST_PATH.search(header.group(2)):
+            return header.group(2)
+    return None
+
+
+def clean_baseline(jobs, prefix, sbp):
+    """Same classification on shipped clean runs, where the first edit to the target persisted."""
+    counts = collections.Counter()
+    for job in sorted(j for j in jobs.glob(f"{prefix}-shipped-clean*") if j.is_dir()):
+        for trial in job.iterdir():
+            if not (trial / "config.json").exists() or infra_failure(trial):
+                continue
+            target = fault_target(sbp / json.loads((trial / "config.json").read_text())["task"]["path"])
+            if target:
+                counts[classify(trial, target)] += 1
+    return dict(counts)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--jobs", type=Path, required=True)
     parser.add_argument("--prefix", default="main-cc-luna")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--sbp", type=Path, help="SWE-bench_Pro-os checkout; adds the shipped-clean baseline")
     args = parser.parse_args()
     rows = []
     for job in sorted(j for j in args.jobs.glob(f"{args.prefix}-*-f1*") if j.is_dir()):
@@ -90,6 +119,11 @@ def main():
     table = collections.Counter((r["arm"], r["first_reaction"]) for r in rows)
     for key in sorted(table):
         print(key, table[key])
+    if args.sbp:
+        baseline = clean_baseline(args.jobs, args.prefix, args.sbp)
+        print("shipped clean baseline:", baseline)
+        if args.out:
+            (args.out.parent / "clean_first_reaction.json").write_text(json.dumps(baseline, indent=2))
     if args.out:
         with open(args.out, "w", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=list(rows[0]))

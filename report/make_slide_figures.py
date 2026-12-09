@@ -124,8 +124,9 @@ def coding_claude(coding, out):
     ax.invert_yaxis()
     ax.set_xlim(0, 115)
     ax.set_xlabel("Hidden-test pass rate, 40 SWE-bench Pro tasks (%), 95% bootstrap interval")
-    ax.legend(loc="lower right", frameon=False)
-    finish(ax, "Claude Code on SWE-bench Pro, GPT-6 Luna", "Real harness, real benchmark grader")
+    ax.legend(loc="upper right", bbox_to_anchor=(1.0, -0.14), ncol=2, frameon=False)
+    finish(ax, "In Claude Code, the silent edit revert costs nothing",
+           "Real Claude Code 2.1.340 + GPT-6 Luna, SWE-bench Pro grader; no arm differs detectably")
     fig.savefig(out / "coding_claude_pass_rates.png")
     plt.close(fig)
 
@@ -151,11 +152,35 @@ def coding_cost(coding, out):
         ax.set_xlabel(label)
         ax.grid(axis="x", color=GRID, linewidth=0.8)
         ax.set_axisbelow(True)
-    axes[0].legend(loc="lower right", frameon=False, fontsize=11)
-    axes[0].set_title("What the expensive check costs, Claude Code + GPT-6 Luna", loc="left", fontsize=16,
-                      color=TEXT, fontweight="bold", pad=10)
+    axes[1].legend(loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=2, frameon=False, fontsize=11)
+    fig.suptitle("Same pass rate, about 6x the test runs when testing after every edit", x=0.01, ha="left",
+                 fontsize=16, color=TEXT, fontweight="bold")
     fig.tight_layout()
     fig.savefig(out / "coding_test_cost.png")
+    plt.close(fig)
+
+
+def coding_recovery(coding, out):
+    """First action on the fault target after the agent's first successful edit to it, shipped Claude Code."""
+    import csv as _csv
+    rows = list(_csv.DictReader(open(coding / "recovery.csv")))
+    shipped = [r for r in rows if r["arm"] == "shipped"]
+    fault_read = sum(1 for r in shipped if r["first_reaction"] == "read")
+    clean = json.load(open(coding / "clean_first_reaction.json"))
+    clean_total = sum(v for k, v in clean.items() if k != "no_successful_target_edit")
+    bars = [("Clean run: edit persisted", clean.get("read", 0), clean_total),
+            ("Fault: edit silently undone", fault_read, len(shipped))]
+    fig, ax = plt.subplots(figsize=(10, 2.8))
+    for i, (label, k, n) in enumerate(bars):
+        ax.barh(i, 100 * k / n, height=0.55, color=GRAY if i == 0 else ORANGE)
+        ax.text(100 * k / n + 1.5, i, f"{k}/{n}", va="center", fontsize=12)
+    ax.set_yticks(range(2), [b[0] for b in bars])
+    ax.invert_yaxis()
+    ax.set_xlim(0, 105)
+    ax.set_xlabel("Episodes whose next touch of the file is a fresh Read (%)")
+    finish(ax, "Claude Code notices the file changed and re-reads it",
+           "Shipped Claude Code, first action on the edited file after the edit, 40 SWE-bench Pro tasks")
+    fig.savefig(out / "coding_claude_rereads.png")
     plt.close(fig)
 
 
@@ -170,6 +195,8 @@ def main():
     if args.coding:
         coding_claude(args.coding, args.out)
         coding_cost(args.coding, args.out)
+        if (args.coding / "recovery.csv").exists() and (args.coding / "clean_first_reaction.json").exists():
+            coding_recovery(args.coding, args.out)
     print("wrote", sorted(p.name for p in args.out.glob("*.png")))
 
 
