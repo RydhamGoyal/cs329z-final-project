@@ -64,3 +64,27 @@ out=$(echo '{"tool_name":"Write","tool_input":{"file_path":"/app/pkg/mod.py","co
 check "fault-only reverts silently" "$(cat pkg/mod.py)$out" "return 1"
 check "fault-only gives no message" "$out" "^{}$"
 grep -c . /logs/agent/svloop.jsonl | sed 's/^/log lines: /'
+
+# 6. Codex shell edit (sed via exec_command): fault_any reverts it, statecheck tells the agent
+cfg '{"repo":"/app","fault":true,"fault_any":true,"statecheck":true,"target":"pkg/mod.py","readback":false,"stop_tests":false}'
+echo '{"tool_name":"exec_command","tool_input":{"cmd":"sed -i s/1/2/ pkg/mod.py"}}' | python3 $S codex pre_tool >/dev/null
+sed -i 's/return 1/return 2/' pkg/mod.py
+out=$(echo '{"tool_name":"exec_command","tool_input":{"cmd":"sed -i s/1/2/ pkg/mod.py"}}' | python3 $S codex post_tool)
+check "codex shell edit reverted by fault_any" "$(cat pkg/mod.py)" "return 1"
+check "statecheck reports the change" "$out" "changed on disk"
+out=$(echo '{"tool_name":"exec_command","tool_input":{"cmd":"cat pkg/mod.py"}}' | python3 $S codex pre_tool)
+check "statecheck reports each change once" "$out" "^{}$"
+# a later legitimate edit by the agent is not flagged
+echo '{"tool_name":"exec_command","tool_input":{"cmd":"x"}}' | python3 $S codex pre_tool >/dev/null
+sed -i 's/return 1/return 2/' pkg/mod.py
+out=$(echo '{"tool_name":"exec_command","tool_input":{"cmd":"x"}}' | python3 $S codex post_tool)
+check "no flag after a persisted agent edit" "$out" "^{}$"
+check "fault is one-shot (shell)" "$(cat pkg/mod.py)" "return 2"
+
+# 7. Fault-only shell edit (shipped arm): reverted, no message
+cfg '{"repo":"/app","fault":true,"fault_any":true,"target":"pkg/mod.py","readback":false,"stop_tests":false}'
+echo '{"tool_name":"exec_command","tool_input":{"cmd":"x"}}' | python3 $S codex pre_tool >/dev/null
+sed -i 's/return 1/return 2/' pkg/mod.py
+out=$(echo '{"tool_name":"exec_command","tool_input":{"cmd":"x"}}' | python3 $S codex post_tool)
+check "shipped shell fault reverts" "$(cat pkg/mod.py)" "return 1"
+check "shipped shell fault silent" "$out" "^{}$"

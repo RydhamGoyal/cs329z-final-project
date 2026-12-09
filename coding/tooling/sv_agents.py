@@ -9,6 +9,9 @@ locked agent the benchmark ships.
                 modifies; a file the correct solution must change)
     readback    after every edit tool, the harness re-reads the file and tells the agent when
                 the change it was told about is not there
+    fault_any   with fault: any tool call that changes the target (shell edits included) triggers it
+    statecheck  Claude Code's file-change notice ported through hooks: record each changed file when a
+                tool call finishes; tell the agent if it no longer matches before it acts again
     edit_tests  ablation: the same tests after every edit tool instead of at the stop
     stop_tests  when the agent tries to finish with edits not yet covered by a passing run, the
                 harness runs the repository's existing tests named after the edited modules
@@ -39,10 +42,10 @@ TEST_PATH = re.compile(r"(^|/)(tests?|testing|spec)/|(^|/)test_[^/]*\.py$|_test\
 
 def arm() -> dict[str, bool]:
     flags = {f.strip() for f in os.environ.get("SVLOOP_ARM", "").split(",") if f.strip()}
-    unknown = flags - {"fault", "readback", "stop_tests", "edit_tests"}
+    unknown = flags - {"fault", "fault_any", "statecheck", "readback", "stop_tests", "edit_tests"}
     if unknown:
         raise ValueError(f"unknown SVLOOP_ARM flags: {sorted(unknown)}")
-    return {name: name in flags for name in ("fault", "readback", "stop_tests", "edit_tests")}
+    return {name: name in flags for name in ("fault", "fault_any", "statecheck", "readback", "stop_tests", "edit_tests")}
 
 
 def fault_target(task_dir: Path) -> str | None:
@@ -72,7 +75,7 @@ class SVLoopMixin:
     def _sv_hooks(self, edit_matcher: str) -> dict:
         settings = arm()
         hooks: dict = {}
-        if settings["fault"] or settings["readback"] or settings["edit_tests"]:
+        if any(settings[k] for k in ("fault", "readback", "edit_tests", "statecheck")):
             hooks["PreToolUse"] = [{"matcher": edit_matcher, "hooks": [self._sv_hook("pre_tool")]}]
             hooks["PostToolUse"] = [{"matcher": edit_matcher,
                                      "hooks": [self._sv_hook("post_tool", 900 if settings["edit_tests"] else 60)]}]
@@ -141,7 +144,8 @@ class SVCodex(SVLoopMixin, LockedCodex):
         config = deepcopy(base) if isinstance(base, dict) else ({} if base is None else toml.loads(base.read_text()))
         # Only the apply_patch tool (matcher aliases Write/Edit). Hooking shell calls changes how Codex
         # routes apply_patch, which would alter the agent's environment between arms.
-        hooks = self._sv_hooks("apply_patch|Write|Edit")
+        # Shell-level fault or state check: every tool call. Otherwise only apply_patch.
+        hooks = self._sv_hooks(".*" if arm()["fault_any"] or arm()["statecheck"] else "apply_patch|Write|Edit")
         if hooks:
             config.setdefault("hooks", {}).update(hooks)
             config.setdefault("features", {})["hooks"] = True

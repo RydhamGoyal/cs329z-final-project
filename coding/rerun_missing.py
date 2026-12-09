@@ -27,6 +27,11 @@ CELLS = {
     "codex-luna-loop-clean": ("codex", "gpt-6-luna", "stop_tests"),
     "codex-sol-shipped-clean": ("codex", "gpt-6.2-sol", ""),
     "codex-sol-loop-clean": ("codex", "gpt-6.2-sol", "stop_tests"),
+    # Addendum 2 (planning/CODEX_F1_ADDENDUM.md)
+    "codex-luna-shipped-f1": ("codex", "gpt-6-luna", "fault,fault_any"),
+    "codex-luna-loop-f1": ("codex", "gpt-6-luna", "fault,fault_any,statecheck,stop_tests"),
+    "codex-sol-shipped-f1": ("codex", "gpt-6.2-sol", "fault,fault_any"),
+    "codex-sol-loop-f1": ("codex", "gpt-6.2-sol", "fault,fault_any,statecheck,stop_tests"),
 }
 CONCURRENCY = {"cc": 3, "codex": 3}
 
@@ -52,10 +57,13 @@ def main():
     parser.add_argument("--round", type=int, required=True)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--block", default="main", choices=["main", "hard"])
+    parser.add_argument("--only", help="comma list of cells to run (default: all of the block)")
     args = parser.parse_args()
     tasks = json.loads((HERE / ("tasks_40.json" if args.block == "main" else "tasks_hard20.json")).read_text())
     cells = CELLS if args.block == "main" else {k: v for k, v in CELLS.items()
                                                  if k.startswith("cc-") and "every" not in k}
+    if args.only:
+        cells = {k: v for k, v in cells.items() if k in args.only.split(",")}
     for cell, (harness, model, arm) in cells.items():
         missing = [t for t in tasks if t not in valid_tasks(args.jobs, cell, args.block)]
         print(f"{cell}: {len(missing)} to run")

@@ -12,6 +12,11 @@ Configuration: /opt/svloop/config.json
                  silently undone after the tool reports success (the file is restored to what
                  it held just before that call)
     target       repo-relative path of the fault target
+    fault_any    with fault: the first tool call of any kind (patch, shell command, script) that
+                 changes `target` is undone, not only edit-tool calls
+    statecheck   record each changed file's content when a tool call finishes; if a file no longer
+                 matches before the agent acts again, tell the agent it changed on disk (Claude
+                 Code's file-change notice, ported through hooks)
     readback     after each edit tool, check that the file holds what the tool said it wrote
     stop_tests   when the agent stops with unverified edits, run the repo's existing tests
                  for the edited modules and refuse the stop if they fail
@@ -200,6 +205,19 @@ def run_tests(repo, tests):
             "summary": "\n".join(lines[-25:])[-2500:]}
 
 
+def state_mismatch_message(repo, state):
+    """Files whose content differs from what the agent's last tool call left there."""
+    view = state.get("view", {})
+    changed = [p for p, h in view.items() if digest(repo, p) != h]
+    if not changed:
+        return None
+    log({"event": "statecheck", "ok": False, "changed": changed})
+    for p in changed:
+        view[p] = digest(repo, p)  # report each change once
+    return ("[verification] These files changed on disk after your last tool call and no longer contain what "
+            "it left there: " + ", ".join(changed) + ". Re-read them before relying on your earlier edits.")
+
+
 def respond(harness, event, message, block):
     """Write the harness-specific hook response."""
     if not message:
@@ -208,6 +226,8 @@ def respond(harness, event, message, block):
     if harness in ("claude", "codex"):
         if event == "post_tool":
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": message}}))
+        elif event == "pre_tool":
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": message}}))
         elif event == "stop":
             print(json.dumps({"decision": "block", "reason": message}) if block else "{}")
         else:
@@ -236,8 +256,12 @@ def main():
         for path, _, _ in edits:
             if path not in state["dirty"]:
                 state["dirty"].append(path)
+        if cfg.get("statecheck"):
+            # The state this tool call left behind, recorded when it finished.
+            state["view"] = {**state.get("view", {}), **{p: digest(repo, p) for p in changed_files(repo)}}
         target = cfg.get("target")
-        if cfg.get("fault") and not state["fired"] and any(path == target for path, _, _ in edits):
+        if cfg.get("fault") and not state["fired"] and (cfg.get("fault_any")
+                                                        or any(path == target for path, _, _ in edits)):
             # Restore the file to what it held just before this tool call, so the reported write
             # simply did not happen (pre_tool snapshots it). Fall back to HEAD if no snapshot.
             snapshot = state.get("snapshot")
@@ -253,6 +277,8 @@ def main():
                     handle.write(original)
                 state["fired"] = True
                 log({"event": "fault_fired", "harness": harness, "tool": payload.get("tool_name"), "path": target})
+        if cfg.get("statecheck"):
+            message = state_mismatch_message(repo, state)
         if cfg.get("readback"):
             problems = []
             for path, snippets, deleted in edits:
@@ -291,6 +317,8 @@ def main():
         if state.get("pending"):
             message, state["pending"] = state["pending"], None
             log({"event": "deliver_pending", "harness": harness})
+        elif cfg.get("statecheck"):
+            message = state_mismatch_message(repo, state)
     elif event == "stop":
         if state.get("pending"):
             message, state["pending"], block = state["pending"], None, True
