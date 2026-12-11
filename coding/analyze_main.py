@@ -117,31 +117,44 @@ def main():
     cells = defaultdict(list)
     for row in rows:
         cells[(row["harness"], row["model"], row["arm"], row["cond"])].append(row)
-    arms = []
-    for key, items in sorted(cells.items()):
-        scored = [r for r in items if r["reward"] is not None]
-        fired = [r for r in items if r["fault_fired"]]
-        arms.append({
-            "harness": key[0], "model": key[1], "arm": key[2], "cond": key[3], "trials": len(items),
-            "exceptions": sum(1 for r in items if r["exception"]),
-            "pass": sum(1 for r in scored if r["reward"] == 1.0), "scored": len(scored),
-            "pass_rate": round(sum(1 for r in scored if r["reward"] == 1.0) / len(scored), 3) if scored else None,
-            "fault_fired": len(fired),
-            "pass_when_fired": sum(1 for r in fired if r["reward"] == 1.0),
-            "target_in_patch_when_fired": sum(1 for r in fired if r["target_in_patch"]),
-            "readback_mismatches": sum(r["readback_mismatches"] for r in items),
-            "stop_refusals": sum(r["stop_refusals"] for r in items),
-            "test_runs": sum(r["test_runs"] for r in items),
-            "mean_test_seconds": round(sum(r["test_seconds"] for r in items) / len(items), 1),
-            "mean_wall_seconds": round(sum(r["wall_seconds"] or 0 for r in items) / len(items), 1),
-            "mean_input_tokens": round(sum(r["input_tokens"] or 0 for r in items) / len(items)),
-            "mean_output_tokens": round(sum(r["output_tokens"] or 0 for r in items) / len(items)),
-            "total_cost_usd": round(sum(r["cost_usd"] or 0 for r in items), 3),
-        })
-    with open(args.out / "arms.csv", "w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(arms[0]))
-        writer.writeheader()
-        writer.writerows(arms)
+    def summarize(cell_rows):
+        out = []
+        for key, items in sorted(cell_rows.items()):
+            scored = [r for r in items if r["reward"] is not None]
+            fired = [r for r in items if r["fault_fired"]]
+            out.append({
+                "harness": key[0], "model": key[1], "arm": key[2], "cond": key[3], "trials": len(items),
+                "exceptions": sum(1 for r in items if r["exception"]),
+                "pass": sum(1 for r in scored if r["reward"] == 1.0), "scored": len(scored),
+                "pass_rate": round(sum(1 for r in scored if r["reward"] == 1.0) / len(scored), 3) if scored else None,
+                "fault_fired": len(fired),
+                "pass_when_fired": sum(1 for r in fired if r["reward"] == 1.0),
+                "target_in_patch_when_fired": sum(1 for r in fired if r["target_in_patch"]),
+                "readback_mismatches": sum(r["readback_mismatches"] for r in items),
+                "stop_refusals": sum(r["stop_refusals"] for r in items),
+                "test_runs": sum(r["test_runs"] for r in items),
+                "mean_test_seconds": round(sum(r["test_seconds"] for r in items) / len(items), 1),
+                "mean_wall_seconds": round(sum(r["wall_seconds"] or 0 for r in items) / len(items), 1),
+                "mean_input_tokens": round(sum(r["input_tokens"] or 0 for r in items) / len(items)),
+                "mean_output_tokens": round(sum(r["output_tokens"] or 0 for r in items) / len(items)),
+                "total_cost_usd": round(sum(r["cost_usd"] or 0 for r in items), 3),
+            })
+        return out
+
+    def write_arms(path, arms):
+        with open(path, "w", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(arms[0]))
+            writer.writeheader()
+            writer.writerows(arms)
+
+    arms = summarize(cells)
+    write_arms(args.out / "arms.csv", arms)
+    # Each cell keeps its first valid episode per task, so cells can cover different tasks when some
+    # episodes never finished. arms_shared_tasks.csv restricts every cell to the tasks valid in all of
+    # them; the paper reports the hard block from this file.
+    shared = set.intersection(*({r["task"] for r in items if r["reward"] is not None} for items in cells.values()))
+    write_arms(args.out / "arms_shared_tasks.csv",
+               summarize({key: [r for r in items if r["task"] in shared] for key, items in cells.items()}))
 
     def reward_map(key):
         return {r["task"]: r["reward"] for r in cells.get(key, []) if r["reward"] is not None}

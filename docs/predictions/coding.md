@@ -1,5 +1,7 @@
 # Coding run: predictions written before any main-run episode
 
+*Results: [docs/results/coding.md](../results/coding.md).*
+
 Written 2026-12-09, before launch. Pilot and calibration runs are listed at the end and are excluded from every result.
 
 ## Question

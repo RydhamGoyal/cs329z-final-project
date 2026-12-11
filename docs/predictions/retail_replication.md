@@ -1,5 +1,7 @@
 # Retail replication run: predictions written before any trial
 
+*Results: [docs/results/retail_replication.md](../results/retail_replication.md).*
+
 *Kept as written before the run. In the body, "v5" is the replication run, "v4" the main retail matrix, "v3" the control runs and "v2" the early fault matrix.*
 
 Written 2026-12-08, before launch, at code commit `276f997` (branch `v5-retail-fixes`).

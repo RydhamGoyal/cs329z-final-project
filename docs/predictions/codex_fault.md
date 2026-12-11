@@ -1,5 +1,7 @@
 # Addendum 2: silent edit failures in Codex (written after the main and hard-block results, before this block ran)
 
+*Results: the Codex fault section of [docs/results/coding.md](../results/coding.md).*
+
 Written 2026-12-09 ~07:55 PST.
 
 ## Why

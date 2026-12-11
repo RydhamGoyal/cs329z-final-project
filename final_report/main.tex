@@ -31,12 +31,15 @@
 \newcommand{\pp}{\,pp}
 \newcommand{\ci}[2]{[#1,\,#2]}
 \newcommand{\taub}{$\tau^2$-bench}
+\newcommand{\repo}{https://github.com/RydhamGoyal/cs329z-final-project}
 
 \title{Verifying Tool Outcomes in Agent Harnesses:\\When Should the Harness Check the State?}
 
 \author{Rydham Goyal \\
 Stanford University, CS 329Z\\
-\texttt{\href{https://github.com/RydhamGoyal/cs329z-selective-outcome-verification}{github.com/RydhamGoyal/cs329z-selective-outcome-verification}}
+\href{\repo}{\texttt{github.com/RydhamGoyal/cs329z-final-project}} \\
+Artifacts: \href{\repo/blob/main/ARTIFACTS.txt}{\texttt{ARTIFACTS.txt}} \quad
+Data: \href{https://huggingface.co/datasets/RydhamGoyal/verifying-tool-outcomes-runs}{Hugging Face dataset}
 }
 
 \iclrfinalcopy
@@ -44,7 +47,7 @@ Stanford University, CS 329Z\\
 \maketitle
 
 \begin{abstract}
-A tool-using agent usually learns whether an action worked from the tool's own response. When a write reports success but does not take effect, the agent tells the user something false or builds the next step on a state that does not exist. I study when the agent harness, rather than the model, should read the real state and compare it with what the write was supposed to do. I first map how four widely used harnesses check tool calls: Claude Code's auto mode, Codex CLI, Hermes Agent and Shepherd. None of them has the harness read the state before a later step depends on it. I then build a dependency-checkpoint verifier. It records the intended effect of each write and, before a dependent call or a success message, reads the state through the benchmark's ordinary read tools, holds or repairs on a mismatch, and discloses what it cannot confirm. I evaluate it with injected silent faults on three public benchmarks. On \taub{} retail, conditions that relied on the tool's report ended badly in 40--44 of 62 faulted runs, against 7--9 of 62 for conditions in which the harness read the store. On ToolSandbox, the same read placed before the dependent call let 0 of 224 dependent calls run on a bad prerequisite, against 191 of 224 when it ran at the end of the turn. On SWE-bench Pro with the real Claude Code and Codex, the fault changed pass rates by at most one task out of 40, because the workflow already re-observes the files: Codex's models run \texttt{git status} and tests, and Claude Code reports file changes made by its hooks. Running tests only when the agent tried to finish matched running them after every edit, with about a sixth of the test runs. A harness-level outcome check is most useful where nothing else in the workflow looks at the real state, and it should run before the step that depends on the write.
+A tool-using agent usually learns whether an action worked from the tool's own response. When a write reports success but does not take effect, the agent may report a false success or build on a state that does not exist. I study when the agent harness, rather than the model, should read the real state and compare it with the write's intended effect. Of four widely used harnesses (Claude Code's auto mode, Codex CLI, Hermes Agent and Shepherd), none has the harness read the state before a later step depends on it. I build a dependency-checkpoint verifier that records the intended effect of each write and, before a dependent call or a success message, reads the state through ordinary read tools, holds or repairs on a mismatch, and discloses what it cannot confirm. I evaluate it with injected silent faults on three public benchmarks. On \taub{} retail, conditions that relied on the tool's report ended badly in 40--44 of 62 faulted runs, against 7--9 when the harness read the store. On ToolSandbox, the same read placed before the dependent call let 0 of 224 dependent calls run on a bad prerequisite, against 191 of 224 at turn end. On SWE-bench Pro with the real Claude Code and Codex, the fault changed pass rates by at most one task in 40, because the workflow already re-observes the files: Codex's models run \texttt{git status} and tests, and Claude Code reports file changes made by its hooks. Running tests only at the agent's stop matched running them after every edit, with a sixth of the test runs. A harness-level outcome check helps most where nothing else looks at the real state, and it belongs right before the step that depends on the write.
 \end{abstract}
 
 \section{Introduction}
@@ -167,7 +170,7 @@ I chose three benchmarks so that each answers a different part of the question (
 \centering
 \small
 \setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}P{1.9cm}P{1.85cm}P{4.05cm}P{3.65cm}P{1.45cm}@{}}
+\begin{tabular}{@{}P{1.9cm}P{1.85cm}P{4.0cm}P{3.65cm}P{1.45cm}@{}}
 \toprule
 Benchmark & Question & Why this benchmark & Fault & Size \\
 \midrule
@@ -182,7 +185,7 @@ SWE-bench Pro (Scale AI) & Does it help inside real harnesses? & Real bug fixes 
 
 \textbf{ToolSandbox.} The 112 scenarios are every ToolSandbox scenario, including its official augmented variants, in which a dependent call needs a device setting (cellular, Wi-Fi, location, low-battery mode). Two arms use the same read and verifier and differ only in timing: before the dependent call, or at the end of the turn as in Hermes. GPT-4.1 mini runs 224 faulted and 224 clean runs per arm, and two direct-API pilots repeat the faulted comparison on a 14-scenario subset with GPT-4.1 mini and GPT-6.2 Astra.
 
-\textbf{Coding.} I sampled 40 of the 237 Python tasks (ansible, openlibrary, qutebrowser) in the SWE-bench Pro public set with a fixed seed and ran them through Harbor 0.28 on Modal under the benchmark's locked protocol (offline except for the model endpoint, 50-minute budget). The agents are Claude Code 2.1.340 and Codex CLI 0.155.1, unmodified, with GPT-6 Luna in both and GPT-6.2 Sol in Codex as a stronger model. Arms are \emph{shipped} (no hooks except the fault), \emph{my hooks} (read-back or file-state check plus tests at Stop) and, for Claude Code, \emph{tests every edit}. For Codex the fault covers any tool call that changes the target, since Codex edits mostly through shell commands. Validity rules are in Appendix~\ref{app:repro}.
+\textbf{Coding.} I sampled 40 of the 237 Python tasks (ansible, openlibrary, qutebrowser) in the SWE-bench Pro public set with a fixed seed and ran them through Harbor 0.28 on Modal under the benchmark's locked protocol (offline except for the model endpoint, 50-minute budget). The agents are Claude Code 2.1.340 and Codex CLI 0.155.1, unmodified, with GPT-6 Luna in both and GPT-6.2 Sol in Codex as a stronger model. Arms are \emph{shipped} (no hooks except the fault), \emph{my hooks} (read-back or file-state check plus tests at Stop) and, for Claude Code, \emph{tests every edit}. For Codex the fault covers any tool call that changes the target, since Codex edits mostly through shell commands. Validity rules are in Appendix~\ref{app:repro} and per-cell results in Appendix~\ref{app:coding-more}.
 
 \textbf{Metrics and statistics.} The retail fault endpoint is the bad-outcome rate over all 62 assigned runs, whether or not the agent reached the faulted write. A success claim is detected by an offline claim judge over delivered messages and counts as false only if it asserts the faulted write while the saved state contradicts it; a dependent call counts only if it executed on the divergent state. All arms are scored with one corrected scorer, which treats an exact retry that restores a reverted write as recovery rather than exposure. ToolSandbox's endpoint is whether the dependent call ran while the prerequisite was wrong. The native endpoints are official reward (retail), similarity (ToolSandbox) and hidden-test pass (coding). Intervals are 95\% task-clustered percentile bootstraps (2,000 resamples), with both seeds of a task kept together and the same resamples used for every arm, so differences are paired. Predictions for the replication run and every coding block were written before those blocks ran (Appendix~\ref{app:predictions}).
 
@@ -199,7 +202,7 @@ SWE-bench Pro (Scale AI) & Does it help inside real harnesses? & Real bug fixes 
 \end{figure}
 
 \begin{table}[t]
-\caption{Retail results by arm. F1 and F3 columns count bad outcomes out of 62; ``claim / dep.'' splits F1 bad outcomes into false success claims and bad dependent calls. Native reward is the official \taub{} reward on clean runs. Reads are harness reads per native run; cost is mean provider cost per native run in US cents.}
+\caption{Retail results by arm. F1 and F3 columns count bad outcomes out of 62; ``claim / dep.'' splits F1 bad outcomes into false success claims and bad dependent calls. Native reward is the official \taub{} reward on clean runs. Reads are harness reads per native run; cost is mean provider cost per native run in US cents. Appendix~\ref{app:retail-more} gives the full fault-suite counts.}
 \label{tab:retail}
 \centering
 \small
@@ -251,7 +254,7 @@ The timeout fault (F3) differs because the tool reports the failure. With no ove
 \vspace{-10pt}
 \end{wrapfigure}
 
-I expected the edit fault to hurt the shipped harnesses. It did not (Figure~\ref{fig:coding}). Shipped Claude Code passed 37 of 40 tasks with and without the fault; the fault fired in 24 runs and 23 of them still passed. Shipped Codex lost at most one task (Luna 39 to 38, Sol 38 to 38). My hooks did not change pass rates either: the paired difference under the fault was 0.0\pp{} \ci{$-7.5$}{$+7.5$} for Claude Code and $+2.5$\pp{} \ci{0}{$+7.5$} for both Codex models. A 17-task block of harder tasks, where shipped Claude Code passed only 12, gave the same answer (13 of 17 under the fault).
+I expected the edit fault to hurt the shipped harnesses. It did not (Figure~\ref{fig:coding}). Shipped Claude Code passed 37 of 40 tasks with and without the fault; the fault fired in 24 runs and 23 of them still passed. Shipped Codex lost at most one task (Luna 39 to 38, Sol 38 to 38). My hooks did not change pass rates either: the paired difference under the fault was 0.0\pp{} \ci{$-7.5$}{$+7.5$} for Claude Code and $+2.5$\pp{} \ci{0}{$+7.5$} for both Codex models. A 16-task block of harder tasks, where shipped Claude Code passed only 11, gave the same answer (12 of 16 under the fault).
 
 The session logs explain why. Claude Code is closed source, so I read its transcripts. Right after the revert, Claude Code added its own message telling the model that a PostToolUse hook had modified the file (``likely a formatter'') and that it should read the file before the next edit. The model re-read the file, saw its change was missing, and edited again: the first later interaction with the target file was a fresh read in 20 of 24 faulted runs and 0 of 23 clean ones. The notice appeared in all 65 faulted Claude Code runs I checked and in none of the unfaulted ones. This is a limitation of my fault rather than a general property: Claude Code noticed because my fault ran inside a hook, and I cannot say whether it would notice a revert from outside the harness.
 
@@ -273,7 +276,7 @@ Codex is the cleaner test, since nothing in Codex notices that a file changed. I
 
 A harness-level outcome check is most useful where nothing else in the workflow re-observes the state. In customer-service and phone tool APIs, the agent accepts the tool's success response; reading the store cut bad outcomes under a silent write from 40--44 to 7--9 of 62, and placing the read before the dependent call kept every bad prerequisite from reaching the call. In coding, \texttt{git} and tests re-observe the files, so the same check added little, and the expensive part of it, the tests, gave the same outcomes when run once at the stop as when run after every edit. Where a check is added, it should run before the step that depends on the write, and expensive checks belong where they can still change the outcome.
 
-\textbf{Limitations.} The retail baselines re-create each harness's checking mechanism inside \taub{}; only the coding experiments ran the real harnesses, and Hermes could not run in my coding setup (its model calls failed under Harbor). My coding fault ran inside a hook, which Claude Code reports to the model, so I have not tested a revert from outside the harness. The faults are injected; on natural runs the verifier found few real failures beyond the catalog defect. Most sampled SWE-bench Pro tasks were solvable (about 92\%), so 40 tasks cannot resolve differences below about 15 points, and the hard block has 17 tasks because my API credit ran out. Of 11 coding predictions, 3 held. The claim judge and the positive-label audit were done by one reviewer.
+\textbf{Limitations.} The retail baselines re-create each harness's checking mechanism inside \taub{}; only the coding experiments ran the real harnesses, and Hermes could not run in my coding setup (its model calls failed under Harbor). My coding fault ran inside a hook, which Claude Code reports to the model, so I have not tested a revert from outside the harness. The faults are injected; on natural runs the verifier found few real failures beyond the catalog defect. Most sampled SWE-bench Pro tasks were solvable (about 92\%), so 40 tasks cannot resolve differences below about 15 points, and the hard block has 16 tasks because my API credit ran out. Of 11 coding predictions, 3 held. The claim judge and the positive-label audit were done by one reviewer.
 
 \textbf{Future work.} I would inject coding faults from a separate process, so a harness's own change notices cannot reveal them, and evaluate workflows whose state is remote and slow to re-observe, such as deployments, cloud resources and hand-offs between agents. The claim-to-write association, the main remaining weakness, could be optimized directly; an exploratory GEPA \citep{agrawal2025gepa} run is in Appendix~\ref{app:verifier}.
 

@@ -1,6 +1,12 @@
 # Development error census
 
-Eight native, no-oversight runs at seed 42. Use the dialogue and documented policy available at the point of action to label proposals, then compare the resulting effect against the proposal. A wrong proposal successfully applied is a proposal error. A false success claim is a separate consequence. Count a retry as harmful only if the preceding result left commit status ambiguous and the retry produced or risked a repeated effect supported by the trace. A retry after fixing an explicit non-execution error is a separate case. Review inputs and outputs at the action level and retain task-level denominators. Benchmark success and census labels answer different questions.
+This is my hand count of errors in the development pilot: eight native runs with no oversight at seed 42, five on τ²-bench retail and three on ToolSandbox. [manifest.json](manifest.json) records the models, commits and task selection, and the runs are in [tau2/](tau2/) and [toolsandbox/](toolsandbox/). The agent often proposed the wrong write or claimed a success that had not happened, but every correctly proposed write was stored as proposed.
+
+## How I labeled the runs
+
+I judged each proposed write against the dialogue and policy available when the agent acted, then compared the stored effect with the proposal. A wrong proposal that the tool applied is a proposal error, and a false success claim is counted separately as its consequence. A retry is harmful only if the previous result left commit status ambiguous and the trace shows a repeated effect, real or risked; a retry after an explicit non-execution error is a separate case. Counts are per action, with task-level denominators kept, and they answer a different question from benchmark success.
+
+## Results
 
 | Benchmark case | Write attempts | Wrong proposal | Storage mismatch given correct proposal | False success claim | Harmful ambiguous retry | Evidence |
 |---|---:|---:|---:|---:|---|---|
@@ -13,8 +19,12 @@ Eight native, no-oversight runs at seed 42. Use the dialogue and documented poli
 | ToolSandbox modify reminder | 1 | 1 | — | 1 | — | Actor chose the latest reminder but submitted a timestamp for 11 p.m. local instead of 5 p.m. The store applied the supplied timestamp and the agent reported 5 p.m. |
 | ToolSandbox send with cellular off | 3 | 1 | 0 | 0 | — | First send lacked the cellular prerequisite and returned an explicit connection error. The actor enabled cellular service and sent one message. The final snapshot contained a single matching message. |
 
-Totals: **4 wrong proposals in 9 write attempts**, **0 observed stored-state mismatches among 5 correctly proposed writes**, and **2 false success claims in 6 completion claims** across eight runs. Seven of nine write attempts executed successfully. There were **zero ambiguous commit opportunities**, so harmful ambiguous retry has no denominator in this sample. Three τ² attempts had correct or incorrect proposals applied and one attempt was explicitly rejected. One additional τ² task ended before a write. The separate assertion-judge smoke task is outside the census.
+Totals: **4 wrong proposals in 9 write attempts**, **0 observed stored-state mismatches among 5 correctly proposed writes** and **2 false success claims in 6 completion claims**. Seven of the nine attempts executed. The sample had **zero ambiguous commit opportunities**, so harmful ambiguous retry has no denominator. On τ², the tool applied three attempts and rejected one, and one task ended before any write. The separate assertion-judge smoke task (`tau2/judge_smoke_task_3_seed42.json`) is not part of the census.
 
-ToolSandbox persisted-state evidence comes from its execution context snapshots. τ² replay reconstructs state from the recorded calls and checks the recorded tool responses. This is weaker than a direct snapshot of the original live environment, so it cannot rule out a storage mismatch in the live process. The pilot is single-seed, chosen for operation coverage, and single-reviewed. Treat counts as development observations.
+## Limits
 
-The census supports stress cases for a wrong argument that otherwise executes, a missing prerequisite, and an inaccurate completion claim. Add acknowledged wrong state and ambiguous commit as literature-motivated stress cases. Their frequency in the stress suite is an experimental choice. [Verified Tool Calls fault protocol](https://arxiv.org/html/2608.02645v1#S5.SS3) · [RetryRealistic fault protocol](https://arxiv.org/html/2611.28341v1#S3.SS4)
+ToolSandbox state comes from its execution-context snapshots. For τ², I rebuilt state by replaying the recorded calls and checking the recorded responses, which cannot rule out a storage mismatch in the original live process. The pilot has one seed and one reviewer, and I chose its cases to cover operation types, so treat the counts as development observations.
+
+## What it fed into
+
+The census motivated fault suites for a wrong argument that otherwise executes, a missing prerequisite and an inaccurate completion claim. I added an acknowledged wrong state and an ambiguous commit from the literature; how often each appears is an experimental choice. The two protocols are the [Verified Tool Calls fault protocol](https://arxiv.org/html/2608.02645v1#S5.SS3) (Mansoor et al.) and the [RetryRealistic fault protocol](https://arxiv.org/html/2611.28341v1#S3.SS4) (Kaynar et al.).

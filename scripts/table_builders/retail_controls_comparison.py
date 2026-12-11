@@ -58,8 +58,8 @@ for ver in versions:
 arms = ['none', 'auto', 'shepherd', 'shepherd-reads', 'hermes', 'hermes-reads', 'every-write', 'dependency']
 metrics = {
     'retail_F1': ('F1 silent wrong storage', 'bad'),
-    'retail_F2': ('F2 ambiguous commit', 'repeated_committed_write'),
-    'retail_F3': ('F3 ambiguous non-commit', 'repaired_to_counterfactual'),
+    'retail_F2': ('F2 timeout after a commit', 'repeated_committed_write'),
+    'retail_F3': ('F3 timeout without commit', 'repaired_to_counterfactual'),
     'retail_native': ('Native official reward', 'reward'),
 }
 header = """# Frozen v2 and v3 comparison

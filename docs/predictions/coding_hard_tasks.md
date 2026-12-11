@@ -1,5 +1,7 @@
 # Addendum: hard-task block (written after the main-run results, before this block ran)
 
+*Results: the hard-task section of [docs/results/coding.md](../results/coding.md).*
+
 *Kept as written before the run. CODING_PREREGISTRATION.md is now [coding.md](coding.md).*
 
 Written 2026-12-09 ~06:35 PST. This block was added **after** seeing main-run results and is labeled as such everywhere it is reported.

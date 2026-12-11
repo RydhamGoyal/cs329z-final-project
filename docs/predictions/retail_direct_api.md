@@ -1,5 +1,7 @@
 # Direct OpenAI retail F1 replication design
 
+*Written 2026-12-08 as the design and cost plan for the direct-API replication; it prespecifies endpoints but states no predicted outcomes. Results: [docs/results/retail_direct_api.md](../results/retail_direct_api.md).*
+
 *Kept as written before the run. In the body, "v4" is the main retail matrix and the "historical-control" cells come from the control runs.*
 
 Test whether GPT-6.2 Astra still benefits from dependency-timed verification in retail after the ToolSandbox timing result. Keep the frozen v4 comparator, retry policy and seed prompts across arms. Use direct OpenAI for both actors. Keep the simulator and oversight on GPT-4.1 mini and the offline evaluator on GPT-5.4 mini. The approved four-arm design below supersedes the original three-arm proposal.

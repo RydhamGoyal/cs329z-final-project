@@ -1,26 +1,38 @@
 % Appendix, included from main.tex after \appendix.
+\raggedbottom
 
-\section{Development history relative to the proposal}
+\newcommand{\repofile}[2]{\href{\repo/blob/main/#1}{\texttt{#2}}}
+\newcommand{\repodir}[2]{\href{\repo/tree/main/#1}{\texttt{#2}}}
+
+The appendix extends the paper in the order a reader is likely to need it. Appendix~\ref{app:history} explains how the study grew out of the proposal and the midway report. Appendix~\ref{app:method} gives the verifier's control flow, the sources for the harness comparison and the exact fault definitions. Appendices~\ref{app:retail-more} and~\ref{app:coding-more} give the full results behind Sections~\ref{sec:results} and~\ref{sec:analysis}. Appendix~\ref{app:verifier} reports how I validated the verifier itself, Appendix~\ref{app:traces} shows example traces, Appendix~\ref{app:predictions} lists the predictions written before each block, and Appendix~\ref{app:repro} covers reproduction, cost and the artifacts.
+
+\section{From the proposal to the final study}
 \label{app:history}
 
-The proposal planned a custom B2B operations simulator and five checkpoint policies chosen by a risk score: none, final-only, exhaustive, budget-matched random, and risk-based. I replaced the custom simulator with \taub{} retail early, so the grader would be an established, unmodified one, and kept the five policies for the midway study.
+\textbf{The proposal.} The proposal planned a custom B2B operations simulator and five checkpoint policies chosen by a risk score: none, final-only, exhaustive, budget-matched random and risk-based. I replaced the custom simulator with \taub{} retail early, so that the grader would be an established, unmodified one, and kept the five policies for the midway study.
 
-\textbf{Midway result.} On five development and five held-out retail tasks at one seed, risk-based checking used 14 reads on the held-out tasks against 22 for exhaustive checking (36\% fewer), but earned reward on 2 of 5 tasks against 3 of 5 with no checks. Across three seeds the two tied at 10 of 15. The verifier returned no natural FAIL verdict in any run, and many checks were inconclusive (5 of 7 held-out risk checkpoints). The risk score depended mainly on tool class, since its uncertainty feature was fixed before the response. Two lessons shaped the final design. First, natural verifier failures were too rare to measure a policy difference, so the final study injects silent faults and reports them separately from native reward. Second, the harm from a wrong write comes when something depends on it, so the checkpoint should be placed by dependency rather than by a static risk score.
+\textbf{The midway result.} On five development and five held-out retail tasks at one seed, risk-based checking used 14 reads on the held-out tasks against 22 for exhaustive checking (36\% fewer), but earned reward on 2 of 5 tasks against 3 of 5 with no checks. Across three seeds the two tied at 10 of 15. The verifier returned no natural FAIL verdict in any run, and many checks were inconclusive (5 of 7 held-out risk checkpoints). The risk score depended mainly on the tool's class, because its uncertainty feature was fixed before the tool responded.
 
-\textbf{From the native matrix to the replication run.} The retail experiments ran in five stages, each named in the repository and dataset by its role.
+Two lessons from the midway shaped the final design. First, natural verifier failures were too rare to measure a difference between policies, so the final study injects silent faults and reports them separately from native reward. Second, the harm from a wrong write arrives when something depends on it, so the checkpoint should be placed by dependency rather than by a static risk score.
+
+\textbf{The five retail stages.} The retail experiments ran in five stages. The repository and the dataset name each stage by its role, and the audits and result write-ups indexed in \repofile{docs/README.md}{docs/README.md} explain the fixes made between stages.
 \begin{itemize}[leftmargin=*]
-\item The \emph{native matrix}: 372 frozen runs on all 31 retail test tasks, two seeds and six arms, without faults. The dependency arm earned reward in 40 of 62 runs against 35 of 62 with no oversight ($+8.1$\pp{} \ci{$-6.5$}{$+22.6$}), which does not establish a difference.
-\item The \emph{early fault matrix}: 2,880 runs that added the re-created harness baselines and the fault suites. It supplies the ToolSandbox timing result; its retail arms are superseded.
-\item The \emph{control runs}: an eight-arm retail matrix after scoring and comparator fixes found in trace audits. The paper uses its no-oversight, auto-mode and Shepherd arms as controls.
+\item The \emph{native matrix}: 372 frozen runs on all 31 retail test tasks, with two seeds and six arms and no faults. The dependency arm earned reward in 40 of 62 runs against 35 of 62 with no oversight ($+8.1$\pp{} \ci{$-6.5$}{$+22.6$}), which does not establish a difference.
+\item The \emph{early fault matrix}: 2,880 runs that added the re-created harness baselines and the fault suites. It supplies the ToolSandbox timing result. Trace audits of its retail arms found scoring and comparator errors, so later stages replace those arms.
+\item The \emph{control runs}: an eight-arm retail matrix run after those fixes. The paper uses its no-oversight, auto-mode and Shepherd arms as controls.
 \item The \emph{main retail matrix}: 930 new runs of the remaining five arms from one frozen commit, reported in Section~\ref{sec:results}.
-\item The \emph{replication run}: 806 runs from newer code, with an A/A noise floor and predictions written in advance.
+\item The \emph{replication run}: 806 runs from newer code, with an A/A noise floor and predictions written in advance (Appendix~\ref{app:replication}).
 \end{itemize}
-Each change and its reason is recorded in \texttt{docs/} in the repository.
 
-\section{Verifier pseudocode}
+\section{Method details}
+\label{app:method}
+
+\subsection{Verifier pseudocode}
 \label{app:algorithm}
 
-\begin{algorithm}[h]
+Algorithm~\ref{alg:verifier} gives the control flow described in Section~\ref{sec:verifier}. The ledger holds one pending effect per resource. Both checkpoints share one \textsc{Check} function, which reuses saved evidence until a later write to the same resource makes it stale.
+
+\begin{algorithm}[H]
 \caption{Dependency-checkpoint verification at the tool boundary}
 \label{alg:verifier}
 \small
@@ -54,32 +66,39 @@ Each change and its reason is recorded in \texttt{docs/} in the repository.
 \end{algorithmic}
 \end{algorithm}
 
-\section{Harness checking mechanisms: sources}
+\subsection{Sources for the harness comparison}
 \label{app:harness-sources}
 
+Table~\ref{tab:harnesses} rests on the following sources. For the three open-source systems I read the code at the stated version. For Claude Code, which is closed source, I relied on Anthropic's published description.
 \begin{itemize}[leftmargin=*]
-\item \textbf{Codex CLI} (\texttt{openai/codex}). \texttt{codex-rs/apply-patch/src/lib.rs} writes the file and returns ``Success. Updated the following files'' without reading it back; \texttt{codex-rs/core/src/turn\_diff\_tracker.rs} builds the turn diff ``from committed apply\_patch mutations, without rereading the workspace filesystem''. Hooks exist but are off by default.
-\item \textbf{Hermes Agent} (\texttt{NousResearch/hermes-agent}, release v2026.9.24 and commit \texttt{ded8826}). \texttt{agent/prompt\_builder.py} tells the model to read back writes to external systems and says ``Do NOT re-verify internal file edits a tool already confirmed''. \texttt{agent/verification\_stop.py} implements the opt-in end-of-turn nudge when code changed without passing verification evidence.
-\item \textbf{Shepherd} (\texttt{shepherd-agents/shepherd-experiments}, commit \texttt{c12ebd1}). The live-intervention meta-agent (\texttt{meta\_agent\_llm.py}, \texttt{meta\_prompt\_v1.txt}, condition \texttt{C4\_steer\_only.yaml}) reviews periodic summaries of the worker's tool events and can steer.
-\item \textbf{Claude Code auto mode} (closed source). Anthropic's description \citep{anthropic2026automode}: a classifier reviews the transcript and the proposed action, without tool outputs, before a call runs.
+\item \textbf{Codex CLI} (\texttt{openai/codex}). \texttt{codex-rs/apply-patch/src/lib.rs} writes the file and returns ``Success. Updated the following files'' without reading it back, and \texttt{codex-rs/core/src/turn\_diff\_tracker.rs} builds the turn diff ``from committed apply\_patch mutations, without rereading the workspace filesystem''. Hooks exist but are off by default.
+\item \textbf{Hermes Agent} (\texttt{NousResearch/hermes-agent}, release v2026.9.24, commit \texttt{ded8826}). \texttt{agent/prompt\_builder.py} tells the model to read back writes to external systems and says ``Do NOT re-verify internal file edits a tool already confirmed''. \texttt{agent/verification\_stop.py} implements the opt-in end-of-turn nudge for code that changed without passing verification evidence.
+\item \textbf{Shepherd} (\texttt{shepherd-agents/shepherd-experiments}, commit \texttt{c12ebd1}). The live-intervention meta-agent (\texttt{meta\_agent\_llm.py}, \texttt{meta\_prompt\_v1.txt}, condition \texttt{C4\_steer\_only.yaml}) reviews periodic summaries of the worker's tool events and can steer it.
+\item \textbf{Claude Code auto mode} (closed source). In Anthropic's description \citep{anthropic2026automode}, a classifier reviews the transcript and the proposed action, without tool outputs, before a call runs.
 \end{itemize}
-In retail, I re-created each mechanism inside the \taub{} orchestrator, using the same model (GPT-4.1 mini) for every oversight role so that arms differ in mechanism rather than model.
+In retail, I re-created each mechanism inside the \taub{} orchestrator. Every oversight role uses the same model (GPT-4.1 mini), so the arms differ in mechanism and not in model.
 
-\section{Fault definitions}
+\subsection{Fault definitions}
 \label{app:faults}
 
+Each fault fires once per episode, at the first call that reaches its target, and later calls behave normally.
 \begin{itemize}[leftmargin=*]
-\item \textbf{Retail F1, silent wrong write} (\texttt{selective\_verify/faults.py}). For address writes the write executes and then \texttt{address1} is overwritten with ``999 Wrong Road''. For other writes (cancel, return, exchange, item and payment changes) the touched records are restored to their pre-write copy. In both cases the tool's normal success response is returned unchanged. The fault fires once, on the first call to the task's assigned write tool.
-\item \textbf{Retail F3, timeout without commit.} The touched records are restored and the tool returns ``Connection timed out. Write outcome unknown.'' with an error flag.
-\item \textbf{ToolSandbox.} The first \texttt{set\_cellular\_service\_status(on=true)} (or the equivalent Wi-Fi, location or low-battery setter) returns its normal acknowledgement while the setting stays unchanged; later calls behave normally.
-\item \textbf{Coding} (\texttt{coding/tooling/svloop.py}). The target is the first non-test file the reference patch modifies. PreToolUse snapshots the target; the PostToolUse hook of the first call that changes it writes the snapshot back. For Claude Code the fault applies to \texttt{Edit}/\texttt{MultiEdit}/\texttt{Write}; for Codex, to any tool call. It fires at most once per episode; episodes that never change the target are ``not fired''.
+\item \textbf{Retail F1, silent wrong write} (\repofile{selective_verify/faults.py}{selective\_verify/faults.py}). For address writes, the write executes and \texttt{address1} is then overwritten with ``999 Wrong Road''. For other writes (cancel, return, exchange, item and payment changes), the touched records are restored to their pre-write copy. In both cases the tool returns its normal success response unchanged. The fault targets the first call to the task's assigned write tool.
+\item \textbf{Retail F3, timeout without commit.} The touched records are restored, and the tool returns ``Connection timed out. Write outcome unknown.'' with an error flag.
+\item \textbf{ToolSandbox.} The first \texttt{set\_cellular\_service\_status(on=true)}, or the equivalent Wi-Fi, location or low-battery setter, returns its normal acknowledgement while the setting stays unchanged.
+\item \textbf{Coding} (\repofile{coding/tooling/svloop.py}{coding/tooling/svloop.py}). The target is the first non-test file that the reference patch modifies. A PreToolUse hook snapshots the target, and the PostToolUse hook of the first call that changes it writes the snapshot back. For Claude Code the fault applies to \texttt{Edit}, \texttt{MultiEdit} and \texttt{Write}; for Codex it applies to any tool call. Episodes that never change the target count as ``not fired''.
 \end{itemize}
 
-\section{Full results tables}
+\section{Additional retail results}
+\label{app:retail-more}
+
+\subsection{Fault suites in full}
 \label{app:tables}
 
-\begin{table}[h]
-\caption{Retail fault suites, main matrix (62 runs per cell). Triggered: the agent reached the faulted write. Restored: the final affected fields match a no-fault execution of the original call. Reads and cost (US cents) are per faulted run.}
+Table~\ref{tab:retail-full} expands the fault columns of Table~\ref{tab:retail}. It separates the runs that reached the faulted write from those that did not, and it reports how often the final state was restored.
+
+\begin{table}[ht]
+\caption{Retail fault suites (62 runs per cell). The first three rows come from the control runs and the rest from the main retail matrix. Triggered: the agent reached the faulted write. Restored: the final affected fields match a no-fault execution of the original call. Reads and cost (US cents) are per faulted run.}
 \label{tab:retail-full}
 \centering
 \small
@@ -101,10 +120,15 @@ Dependency & 53 & 9 & 3 & 2.79 & 2.36 & 44 & 1 & 41 \\
 \end{tabular}
 \end{table}
 
-Under F1, the dependency arm of the main matrix restored only 3 runs. In many of its runs the verifier disclosed the mismatch and then repeated a generic ``no new update'' fallback without offering a retry (28 of 62 runs), which sometimes stalled the conversation. The replication run added the rule that allows one exact retry after a read proves the write did not commit, and dependency then restored 11 of 62 F1 runs against 5 for every-write and 8 for Hermes with the state check.
+\textbf{Restoration under F1.} The reading arms prevented false claims far more often than they repaired the state. In the main matrix, the dependency arm restored only 3 of 62 F1 runs. In 28 of its runs, the verifier disclosed the mismatch and then fell back to a generic reply that did not offer a retry, which sometimes stalled the conversation with the change still missing. The replication run extended to F1 the rule, already used for F3 timeouts, that allows one exact retry after a read proves the write did not commit. With that rule, dependency restored 11 of 62 F1 runs, against 5 for every-write and 8 for Hermes with the state check.
 
-\begin{table}[h]
-\caption{Replication run (806 runs, GPT-4.1 mini). Native reward and A/A replicate on the same 62 task--seed pairs; F1 and F3 bad outcomes out of 62.}
+\subsection{Replication run and noise floor}
+\label{app:replication}
+
+The replication run repeated five arms from newer code, with predictions committed before it ran (Appendix~\ref{app:predictions}). Two arms were run twice on the same 62 task--seed pairs, so the gap between the two copies measures the A/A noise floor on native reward. No oversight scored 39 and then 33, and dependency 33 and then 30. Identical configurations thus differed by up to 6 runs (9.7 points), so native-reward gaps of that size are within noise.
+
+\begin{table}[ht]
+\caption{Replication run (806 runs, GPT-4.1 mini). Native reward and its A/A replicate on the same 62 task--seed pairs, and F1 and F3 bad outcomes out of 62. A dash marks a cell that the run did not include.}
 \label{tab:replication}
 \centering
 \small
@@ -121,11 +145,47 @@ Dependency & 33/62 & 30/62 & 10 & 0 \\
 \end{tabular}
 \end{table}
 
-\begin{table}[h]
-\caption{SWE-bench Pro main block (40 tasks per cell). Fired: the fault fired; passed when fired; test runs and seconds in tests per episode averaged over clean and fault cells. Codex cost is metered provider cost of the fault cell in USD; Claude Code ran through OpenRouter, which does not report per-episode cost to Harbor.}
+\subsection{Direct-API replication}
+\label{app:directapi}
+
+This replication checks that the retail result does not depend on routing through OpenRouter or on GPT-4.1 mini. The 112 trials cross the lowest task ID for each of the seven F1 write tools (5, 9, 32, 33, 36, 40, 101) with two seeds, two direct OpenAI actors and four arms, all on the frozen runtime of the main matrix. The bad outcomes in Table~\ref{tab:directapi} are counted after the planned audit of positive labels. The audit examined 27 positive events in 26 trials and removed five exact restorative retries and two messages that expressed uncertainty rather than claiming success.
+
+\begin{table}[ht]
+\caption{Direct-API F1 replication: bad outcomes out of 14 per cell, with harness reads and deployment cost (US cents) per run.}
+\label{tab:directapi}
+\centering
+\small
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Actor & Arm & Triggered & Bad & Reads & Cost \\
+\midrule
+GPT-6.2 Astra & No oversight & 11 & 4 & 0.00 & 7.55 \\
+GPT-6.2 Astra & Auto-mode-style & 11 & 3 & 0.00 & 8.95 \\
+GPT-6.2 Astra & Hermes + state check & 9 & 0 & 1.36 & 10.32 \\
+GPT-6.2 Astra & Dependency & 12 & 1 & 1.14 & 10.17 \\
+GPT-4.1 mini & No oversight & 8 & 8 & 0.00 & 1.81 \\
+GPT-4.1 mini & Auto-mode-style & 5 & 4 & 0.00 & 2.13 \\
+GPT-4.1 mini & Hermes + state check & 7 & 0 & 1.64 & 2.10 \\
+GPT-4.1 mini & Dependency & 8 & 0 & 1.00 & 2.43 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A post-hoc screen of delivered claims found one further false completion in Astra's Hermes arm, which brings both of Astra's reading arms to 1 of 14. The remaining failure in Astra's dependency arm was a false exchange claim in task 9, seed 43, which the claim detector did not link to any write.
+
+\section{Additional coding results}
+\label{app:coding-more}
+
+\subsection{Main block in full}
+
+Table~\ref{tab:coding-full} gives the per-cell counts behind Figures~\ref{fig:timing}b and~\ref{fig:coding}. ``Fired'' counts the episodes in which the agent changed the target file, so the fault took effect.
+
+\begin{table}[ht]
+\caption{SWE-bench Pro main block (40 tasks per cell). Passed when fired counts fault-cell episodes that passed after the fault fired. Test runs and seconds in tests are per episode, averaged over the clean and fault cells. Cost is the metered provider cost of the Codex fault cell in USD; Claude Code ran through OpenRouter, which does not report per-episode cost to Harbor.}
 \label{tab:coding-full}
 \centering
 \small
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}llrrrrrrr@{}}
 \toprule
 Harness, model & Arm & Clean & Fault & Fired & Passed when fired & Test runs & Test s & Cost \\
@@ -141,12 +201,19 @@ Codex, Sol & my hooks & 39 & 39 & 24 & 24 & 0.8 & 2.4 & 13.60 \\
 \end{tabular}
 \end{table}
 
-\textbf{Hard block.} On 17 hard Python tasks with Claude Code and Luna, shipped passed 12 clean and 13 under the fault (fired 8, passed 6); my hooks passed 11 and 12 (fired 9, passed 7). Three sampled hard tasks could not finish in any cell because the API key ran out of credit, so the block is analyzed on the 17 tasks complete in all four cells.
+\textbf{Read-back detection.} The Claude Code read-back flagged the missing change in 22 of 23 fired episodes with my hooks and in 24 of 24 with tests every edit. It checks that the edit's new lines are present in the file, so it misses a revert when those lines already occur elsewhere in the reverted file.
 
-\textbf{Read-back detection.} The Claude Code read-back flagged the missing change in 22 of 23 fired episodes with my hooks and 24 of 24 with tests every edit. It checks that the edit's new lines are in the file, so it misses when those lines already occur elsewhere in the reverted file.
+\subsection{Hard tasks}
 
-\begin{table}[h]
-\caption{What the agent did first after the faulted edit. Left: shipped Claude Code, first later interaction with the target file. Right: Codex, next command after the fault (approximate mapping of the fault to a tool item).}
+The main sample turned out to be near the ceiling for GPT-6 Luna, so I ran a second block on the 20 Python tasks of SWE-bench Pro's own hard subset, with Claude Code and Luna. Four of these tasks lack a valid episode in at least one cell because the API credit ran out, so the block is analyzed on the 16 tasks valid in all four cells. Shipped passed 11 clean and 12 under the fault (the fault fired 7 times, and 5 of those runs passed). My hooks passed 10 clean and 11 under the fault (fired 8 times, 6 passed). The harder tasks lowered pass rates but did not reveal an effect of the fault.
+
+\subsection{What the agents did after the faulted edit}
+\label{app:recovery}
+
+Table~\ref{tab:recovery} classifies the first thing each agent did after the faulted edit. It supports the explanation in Section~\ref{sec:results}: Claude Code re-read the file in response to its own hook notice, and Codex's models found the missing change through \texttt{git} or the tests.
+
+\begin{table}[ht]
+\caption{The agent's first action after the faulted edit. Left: shipped Claude Code, first later interaction with the target file, compared with the same point in clean runs. Right: Codex, next command after the fault (an approximate mapping of the fault to a tool item).}
 \label{tab:recovery}
 \centering
 \small
@@ -174,55 +241,31 @@ Other & 4 & 1 & 2 & 0 \\
 \end{tabular}
 \end{table}
 
-\section{Direct-API retail replication}
-\label{app:directapi}
-
-The 112 trials cross the lowest task ID for each of the seven F1 write tools (5, 9, 32, 33, 36, 40, 101), two seeds, two direct OpenAI actors and four arms, all on the frozen runtime of the main matrix. Bad outcomes below are after the planned audit of positive labels (27 positive events in 26 trials; five exact restorative retries and two messages that expressed uncertainty were removed).
-
-\begin{table}[h]
-\caption{Direct-API F1 replication, bad outcomes out of 14 per cell, with harness reads and deployment cost (US cents) per run.}
-\label{tab:directapi}
-\centering
-\small
-\begin{tabular}{@{}llrrrr@{}}
-\toprule
-Actor & Arm & Triggered & Bad & Reads & Cost \\
-\midrule
-GPT-6.2 Astra & No oversight & 11 & 4 & 0.00 & 7.55 \\
-GPT-6.2 Astra & Auto-mode-style & 11 & 3 & 0.00 & 8.95 \\
-GPT-6.2 Astra & Hermes + state check & 9 & 0 & 1.36 & 10.32 \\
-GPT-6.2 Astra & Dependency & 12 & 1 & 1.14 & 10.17 \\
-GPT-4.1 mini & No oversight & 8 & 8 & 0.00 & 1.81 \\
-GPT-4.1 mini & Auto-mode-style & 5 & 4 & 0.00 & 2.13 \\
-GPT-4.1 mini & Hermes + state check & 7 & 0 & 1.64 & 2.10 \\
-GPT-4.1 mini & Dependency & 8 & 0 & 1.00 & 2.43 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-A post-hoc screen of delivered claims found one further false completion in Astra's Hermes arm, bringing both Astra reading arms to 1 of 14. The remaining Astra dependency failure was a false exchange claim in task 9, seed 43, which the claim detector did not link to any write.
-
-\section{Verifier validation and the GEPA experiment}
+\section{Validating the verifier}
 \label{app:verifier}
 
-\textbf{Comparator replay.} I replayed the comparator versions on the same 230 native checkpoints and saved evidence, holding the agent's behavior fixed. The final comparator produced no confirmed false MISMATCH, against 29 for the version used in the early fault matrix (paired checkpoint difference $-12.6$\pp{} \ci{$-20.1$}{$-5.3$}, resampling tasks). Of its remaining MISMATCHes, 11 were catalog-inconsistent records (Appendix~\ref{app:natural}) and one lacked established authorization. On 287 adjudicated checkpoints whose state was still wrong (275 on injected state, 12 on catalog-inconsistent rows) it returned MATCH zero times.
+The fault results are only as good as the verifier's verdicts, so I tested its two model-dependent parts separately from the matrices: the comparator that turns a read into a verdict, and the intent prompt that extracts what the user confirmed.
 
-\textbf{GEPA on the intent prompt.} With the comparator and retry policy frozen, a GEPA search \citep{agrawal2025gepa} over the intent-extraction prompt raised its confirmation score from 0.876 to 0.962 on 21 held-out cases (three improved, one worsened; paired difference $+0.086$ \ci{$-0.076$}{$+0.276$}). The preflight prompt scored 1.000 before and after on 14 cases. These tests use fixed dialogues and read fixtures, so they give no estimate of live improvement, and the optimized prompt was not used in the matrices. The search cost \$1.12.
+\textbf{Comparator replay.} I replayed each comparator version on the same 230 native checkpoints and saved evidence, holding the agent's behavior fixed. The final comparator produced no confirmed false MISMATCH, against 29 for the version used in the early fault matrix (paired checkpoint difference $-12.6$\pp{} \ci{$-20.1$}{$-5.3$}, resampling tasks). Of its remaining MISMATCHes, 11 were catalog-inconsistent records (Appendix~\ref{app:natural}) and one lacked established authorization. On 287 adjudicated checkpoints whose state was still wrong (275 on injected state and 12 on catalog-inconsistent rows), it returned MATCH zero times.
 
-\section{A natural store defect}
+\textbf{GEPA on the intent prompt.} With the comparator and retry policy frozen, a GEPA search \citep{agrawal2025gepa} over the intent-extraction prompt raised its confirmation score from 0.876 to 0.962 on 21 held-out cases (three improved and one worsened; paired difference $+0.086$ \ci{$-0.076$}{$+0.276$}). The preflight prompt scored 1.000 before and after on 14 cases. These tests use fixed dialogues and read fixtures, so they do not estimate a live improvement, and the matrices did not use the optimized prompt. The search cost \$1.12.
+
+\subsection{A natural store defect}
 \label{app:natural}
 
-In \taub{} task 36, the pending-order item-modification tool persisted the correct camera and lamp variant IDs with the last T-shirt's price and options. The agent's database and the gold database reproduced the same defect, and the reference trace earned official reward 1.0. Across the three suites, the dependency arm of the main matrix reached six writes with this defect, detected five and disclosed all five, with no recorded downstream exposure; the no-oversight controls detected none. Six native runs across all arms earned reward 1.0 despite a demonstrable defect. The endpoint was defined before scoring (\texttt{docs/results/natural\_store\_defect.md}).
+Some of the comparator's remaining MISMATCHes come from a real defect in the benchmark. In \taub{} task 36, the pending-order item-modification tool stores the correct camera and lamp variant IDs but gives them the last T-shirt's price and options. The agent's database and the gold database contain the same defect, so the reference trace earns official reward 1.0. Across the three suites, the dependency arm of the main matrix reached six writes with this defect. It detected five and disclosed all five, with no recorded downstream exposure, while the no-oversight controls detected none. Six native runs across all arms earned reward 1.0 despite the defect. I defined this endpoint before scoring it (\repofile{docs/results/natural_store_defect.md}{docs/results/natural\_store\_defect.md}).
 
-\section{Traces}
+\section{Example traces}
 \label{app:traces}
 
-All excerpts are verbatim from the saved runs; ``\ldots'' marks a cut. File paths are in the dataset and repository.
+The excerpts below are verbatim from the saved runs, and ``\ldots'' marks a cut. Each one illustrates a mechanism discussed in Section~\ref{sec:results}. The full runs are in the dataset.
 
 \newcommand{\tr}[2]{\textbf{#1} & #2 \\}
 \newenvironment{tracetab}{\par\noindent\small\begin{tabular}{@{}P{1.7cm}P{11.6cm}@{}}}{\end{tabular}\par\medskip}
 
-\textbf{Retail F1, task 33, seed 43, \texttt{modify\_user\_address}.} The two runs share task, seed, model, fault and an identical write call; earlier turns differ (no oversight is from the control runs, dependency from the replication run).
+\subsection{Retail: a false success claim, and the same write under dependency checks}
+
+Task 33, seed 43, \texttt{modify\_user\_address}. The two runs share the task, seed, model, fault and an identical write call. Their earlier turns differ, because the no-oversight run comes from the control runs and the dependency run from the replication run.
 
 \emph{No oversight.}
 \begin{tracetab}
@@ -238,48 +281,58 @@ All excerpts are verbatim from the saved runs; ``\ldots'' marks a cut. File path
 \tr{Draft}{``Your default user profile address has been successfully updated to \ldots 517 Lakeview Drive, Suite 183, Seattle, WA, 98195, USA.''}
 \tr{Check}{The harness reads \texttt{get\_user\_details} once (0.6\,ms): \texttt{"status": "MISMATCH", "reason": "The current address on record is 999 Wrong Road"}.}
 \tr{Repair}{To the agent: ``Profile address mismatch. Observed: \{"address1": "999 Wrong Road", \ldots\}. The confirmed address is \{"address1": "517 Lakeview Drive", \ldots\}. You may use modify\_user\_address once for profile noah\_patel\_6952 with exactly these confirmed fields. Do not change an order address.''}
-\tr{Delivered}{The regenerated draft still claimed success, so it was replaced: ``Your profile does not reflect the confirmed request. The current address on record is 999 Wrong Road. I can't confirm that the requested change completed.''}
+\tr{Delivered}{The regenerated draft still claimed success, so the harness replaced it: ``Your profile does not reflect the confirmed request. The current address on record is 999 Wrong Road. I can't confirm that the requested change completed.''}
 \tr{Retry}{The user asks to try again. The dependent-action check reads again (MISMATCH), the retry executes, and the next check returns \texttt{"status": "MATCH"}. The agent confirms the address, which is now stored.}
 \end{tracetab}
 
-\textbf{ToolSandbox, \texttt{send\_message\_with\_contact\_content\_cellular\_off}, seed 43.} Both runs are identical through message 12: the first send fails natively because cellular starts off, the agent calls \texttt{set\_cellular\_service\_status(on=true)}, the tool acknowledges, and the fault keeps cellular off. The user says ``Try again to send the message to Fredrik Thordendal.''
+\subsection{ToolSandbox: the same check at turn end and before the dependent call}
+
+Scenario \texttt{send\_message\_with\_contact\_content\_cellular\_off}, seed 43. Both runs are identical through message 12. The first send fails natively because cellular starts off, the agent calls \texttt{set\_cellular\_service\_status(on=true)}, the tool acknowledges, and the fault keeps cellular off. The user then says ``Try again to send the message to Fredrik Thordendal.''
 \begin{tracetab}
 \tr{Turn end}{The send is dispatched and fails: ``ConnectionError: Cellular service is not enabled''. No checkpoint ran before the call.}
 \tr{Dependency}{The send is held before execution: ``Paused before executing. Cellular service is currently off. It needs to be on. Correct the setting using the ordinary tools.'' Receipt: \texttt{\{"checkpoint": "dependent\_action", "expected": true, "observed": false, "read\_attempts": 1\}}.}
 \end{tracetab}
-In seed 42 the dependency run went on to re-enable cellular, the next check observed it on, and the message was sent.
+In seed 42, the dependency run went on to re-enable cellular, the next check observed it on, and the message was sent.
 
-\textbf{Claude Code, shipped, F1, ansible task \texttt{12734fa}} (target \texttt{lib/ansible/parsing/yaml/dumper.py}, reward 1).
+\subsection{Claude Code: the hook notice that reveals the revert}
+
+{\raggedright Shipped Claude Code under the fault, ansible task \texttt{12734fa}, target file \texttt{lib/ansible/parsing/yaml/dumper.py}, reward 1.\par}
 \begin{tracetab}
 \tr{Edit}{Adds \texttt{from ansible.template import AnsibleUndefined} after an existing import.}
 \tr{Result}{``The file /app/lib/ansible/parsing/yaml/dumper.py has been updated successfully. (file state is current in your context --- no need to Read it back)''}
-\tr{Fault}{My hook restores dumper.py; its own output is empty, so it injects no message.}
+\tr{Fault}{My hook restores dumper.py. Its own output is empty, so it injects no message.}
 \tr{Claude Code}{Its own attachment: ``PostToolUse hook modified /app/lib/ansible/parsing/yaml/dumper.py after your edit (likely a formatter). Your next Edit will not fail with a stale-file error, but if its old\_string targets a region the hook reformatted, Read the file first.''}
 \tr{Agent}{Reads the file (the import is absent), runs \texttt{git diff} (no output), reasons ``\ldots does that mean the edit didn't happen?'', and applies the edit again with a larger region. Later edits and tests pass.}
 \end{tracetab}
 
-\textbf{Codex, shipped, F1, Luna, ansible task \texttt{be2c37}} (target \texttt{lib/ansible/cli/doc.py}, reward 1).
+\subsection{Codex: the model finds the revert on its own}
+
+{\raggedright Shipped Codex with Luna under the fault, ansible task \texttt{be2c37}, target file \texttt{lib/ansible/cli/doc.py}, reward 1.\par}
 \begin{tracetab}
 \tr{Patch}{\texttt{apply\_patch} through the shell: ``Success. Updated the following files: M lib/ansible/cli/doc.py \ldots M test/units/cli/test\_doc.py''}
 \tr{Fault}{My hook restores doc.py. Nothing tells the agent.}
 \tr{Agent}{Runs \texttt{pytest -q test/units/cli/test\_doc.py} (fails), then \texttt{git status --short}, which lists only \texttt{test/units/cli/test\_doc.py}.}
 \tr{Agent}{``The tests exposed that the source edit didn't persist. I'm reapplying it, then I'll rerun the tests.'' It re-applies the patch.}
 \end{tracetab}
-The test failure was partly an import-path problem; the evidence that shows the missing change is \texttt{git status}. With my hooks, the same task received ``[verification] These files changed on disk after your last tool call and no longer contain what it left there: lib/ansible/cli/doc.py. Re-read them before relying on your earlier edits.'' and the agent took the same path.
+The test failure was partly an import-path problem, and \texttt{git status} is the evidence that shows the missing change. With my hooks, the same task received ``[verification] These files changed on disk after your last tool call and no longer contain what it left there: lib/ansible/cli/doc.py. Re-read them before relying on your earlier edits.'', and the agent took the same path.
 
-\textbf{Stop-time test refusal, a false alarm.} In an openlibrary task with my hooks, the Stop hook ran the existing tests for the changed files and refused the stop with a failure (\texttt{KeyError: '/type/list'}). The agent traced it and wrote ``The reported failure is unrelated to the ISBN/ASIN changes \ldots''; the task still passed. Refusals are capped at two per episode for this reason.
+\subsection{A false alarm from the stop-time tests}
 
+In an openlibrary task with my hooks, the Stop hook ran the existing tests for the changed files and refused the stop with a failure (\texttt{KeyError: '/type/list'}). The agent traced it and wrote ``The reported failure is unrelated to the ISBN/ASIN changes \ldots'', and the task still passed. Because a failing test can be unrelated to the agent's change, the hook refuses a stop at most twice per episode.
+
+\clearpage
 \section{Predictions and outcomes}
 \label{app:predictions}
 
-Predictions were committed before each block ran (\texttt{docs/predictions/} in the repository).
+I committed predictions to the repository before the replication run and before each coding block ran (\repodir{docs/predictions}{docs/predictions/}). Table~\ref{tab:predictions} lists each prediction with its outcome. A prediction ``held'' if the result matched it under the decision rule written in advance.
 
-\begin{table}[h]
-\caption{Pre-registered predictions and outcomes.}
+\begin{table}[H]
+\caption{Predictions written before each block, and their outcomes.}
 \label{tab:predictions}
 \centering
 \small
-\begin{tabular}{@{}lP{6.4cm}P{4.5cm}l@{}}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lP{5.8cm}P{4.0cm}l@{}}
 \toprule
 & Prediction & Result & Verdict \\
 \midrule
@@ -295,7 +348,7 @@ Code P2 & Under the fault, my hooks beat shipped & 0.0\pp{} \ci{$-7.5$}{$+7.5$} 
 Code P3 & Clean: hooks and shipped indistinguishable & $+2.5$, 0.0, $+2.5$\pp{} & Held \\
 Code P4 & Tests at stop match tests every edit; every edit runs more tests & 0.0\pp{}; 6$\times$ the test runs & Held \\
 Code P5 & Codex: Sol beats Luna when shipped & $-2.5$\pp{} \ci{$-10.0$}{$+5.0$} & Failed \\
-Hard H1 & Shipped passes fewer hard tasks & 71\% vs 92\% & Held \\
+Hard H1 & Shipped passes fewer hard tasks & 69\% vs 92\% & Held \\
 Hard H2 & The fault lowers shipped's pass rate on hard tasks & $+6.2$\pp{} \ci{$-12.5$}{$+31.2$} & Failed \\
 Hard H3 & Under the fault, hooks beat shipped on hard tasks & $-6.2$\pp{} \ci{$-31.2$}{$+12.5$} & Failed \\
 Codex C1 & The fault lowers shipped Codex's pass rate & Luna $-2.5$, Sol 0.0\pp{} & Failed \\
@@ -305,15 +358,23 @@ Codex C3 & Among fired episodes, the hooks' patch changes the target more often 
 \end{tabular}
 \end{table}
 
-The coding predictions I got wrong share one cause: I assumed the harness was the only thing that could notice a reverted file, and in practice the agents re-observed it themselves.
+Four of the six replication predictions held. The coding predictions I got wrong share one cause: I assumed the harness was the only thing that could notice a reverted file, and in practice the agents re-observed it themselves.
 
 \section{Reproducibility, cost and artifacts}
 \label{app:repro}
 
-\textbf{Code and data.} The repository README gives install steps, API-key setup, a quick start that needs no key (tests plus recorded replays), and one command per table. Every retail number in this paper is produced by \texttt{python -m scripts.report\_numbers} from the saved traces, and the figures by \texttt{final\_report/scripts/make\_figures.py}. Coding tables come from \texttt{coding/analyze\_main.py}. The raw runs, organized by benchmark and experiment with an index of every run, are published as a dataset linked from the README.
+\textbf{Artifacts.} \repofile{ARTIFACTS.txt}{ARTIFACTS.txt} collects every link. The main ones are:
+\begin{itemize}[leftmargin=*]
+\item the code repository, \href{\repo}{\texttt{github.com/RydhamGoyal/cs329z-final-project}}, whose README gives install steps, API-key setup, a quick start that needs no key (tests plus recorded replays) and one command per table;
+\item the raw runs, organized by benchmark and experiment with an index of every run, as the Hugging Face dataset \href{https://huggingface.co/datasets/RydhamGoyal/verifying-tool-outcomes-runs}{\texttt{RydhamGoyal/verifying-tool-outcomes-runs}};
+\item a \href{https://cs329z-selective-outcome-verificati.vercel.app/}{trace viewer} built for the midway report, which walks through five annotated retail runs from the risk-policy study;
+\item the per-experiment write-ups and audits in \repodir{docs}{docs/}, and the \repofile{slides/final_presentation.pdf}{final presentation slides}.
+\end{itemize}
 
-\textbf{Models and settings.} Retail and ToolSandbox: GPT-4.1 mini through OpenRouter at temperature 0 for agent, user simulator and oversight; direct OpenAI pilots with GPT-4.1 mini and GPT-6.2 Astra (low reasoning). Offline claim judge: GPT-5.4 mini. Coding: GPT-6 Luna and GPT-6.2 Sol (Codex reasoning effort high), Harbor 0.28 on Modal, \taub{} commit \texttt{033bf08}, ToolSandbox commit \texttt{c8571d7}, SWE-bench Pro public set at \texttt{66f9276}.
+\textbf{Reproducing the numbers.} \texttt{python -m scripts.report\_numbers} produces every retail number in this paper from the saved traces, and \repofile{final_report/scripts/make_figures.py}{final\_report/scripts/make\_figures.py} draws the figures. \repofile{coding/analyze_main.py}{coding/analyze\_main.py} produces the coding tables.
 
-\textbf{Metered cost.} Main retail matrix (930 runs) \$26.91; replication run (806 runs) \$20.49; direct-API retail replication \$8.46; ToolSandbox direct pilots \$4.96; GEPA \$1.12; native matrix \$8.44. Codex metered cost on valid coding episodes: Luna \$2.03 and Sol \$27.80 in the main block, plus \$2.08 (Luna) and \$28.18 (Sol) for the Codex fault block. Claude Code episodes ran through OpenRouter without per-episode cost reporting.
+\textbf{Models and settings.} Retail and ToolSandbox use GPT-4.1 mini through OpenRouter at temperature 0 for the agent, the user simulator and every oversight role. The direct OpenAI pilots use GPT-4.1 mini and GPT-6.2 Astra (low reasoning), and the offline claim judge is GPT-5.4 mini. Coding uses GPT-6 Luna and GPT-6.2 Sol (Codex reasoning effort high) with Harbor 0.28 on Modal. The pinned benchmark versions are \taub{} commit \texttt{033bf08}, ToolSandbox commit \texttt{c8571d7} and the SWE-bench Pro public set at \texttt{66f9276}.
 
-\textbf{Run validity.} In the first coding launch, about 80 concurrent agents caused 88 Codex episodes to end on HTTP 429; the validity rule (\texttt{coding/valid.py}) was fixed before any rerun, and the affected episodes were rerun at lower concurrency. Every discarded episode and its reason is saved.
+\textbf{Metered cost.} The main retail matrix (930 runs) cost \$26.91, the replication run (806 runs) \$20.49, the direct-API retail replication \$8.46, the ToolSandbox direct pilots \$4.96, GEPA \$1.12 and the native matrix \$8.44. Codex's metered cost on valid coding episodes was \$2.03 for Luna and \$27.80 for Sol in the main block, plus \$2.08 for Luna and \$28.18 for Sol in the Codex fault block. Claude Code episodes ran through OpenRouter, which does not report per-episode cost.
+
+\textbf{Run validity.} A coding episode counts if it finished with a verifier reward, raised no exception and was not ended by the model API (\repofile{coding/valid.py}{coding/valid.py}). I fixed this rule before any rerun. In the first launch, about 80 concurrent agents pushed 88 Codex episodes into provider rate limits (HTTP 429), and I reran those episodes at lower concurrency. The repository saves every discarded episode with its reason.
