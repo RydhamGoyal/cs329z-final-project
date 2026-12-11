@@ -3,7 +3,6 @@
 \usepackage{iclr2027_conference,times}
 \input{math_commands.tex}
 
-\usepackage{hyperref}
 \usepackage{url}
 \usepackage{graphicx}
 \usepackage{booktabs}
@@ -18,6 +17,7 @@
 \usepackage{algpseudocode}
 \usepackage{enumitem}
 \usepackage{microtype}
+\usepackage{hyperref}
 
 \definecolor{ourblue}{HTML}{2F6FDB}
 \definecolor{faultorange}{HTML}{E8692D}
@@ -58,14 +58,14 @@ I make four contributions.
 \begin{enumerate}[leftmargin=*]
 \item A comparison of when four widely used harnesses check a tool call and what evidence the check uses (Table~\ref{tab:harnesses}). None of them reads the state before a step that depends on a write.
 \item A dependency-checkpoint verifier that keeps a ledger of intended effects and checks them, using ordinary read tools, right before a dependent call or a success claim (Section~\ref{sec:method}). The same design runs as hooks inside the real Claude Code and Codex.
-\item A matched evaluation on three benchmarks: \taub{} retail \citep{barres2025tau2} for whether reading the state helps, ToolSandbox for when the read should run, and SWE-bench Pro \citep{deng2025sweprotitle} for whether it helps inside the real coding harnesses. Every coding prediction was written before its block ran.
+\item A matched evaluation on three benchmarks: \taub{} retail \citep{barres2025tau2} for whether reading the state helps, ToolSandbox for when the read should run, and SWE-bench Pro \citep{deng2025swebenchpro} for whether it helps inside the real coding harnesses. Every coding prediction was written before its block ran.
 \item A finding that bounds where such a check is worth adding. In tool-API workflows, where nothing re-observes the state, reading it removed most bad outcomes; in coding, the agents already re-observe files through \texttt{git} and tests, and the check added little.
 \end{enumerate}
 
 \section{Related Work}
 \label{sec:related}
 
-\textbf{Outcome-based agent benchmarks.} $\tau$-bench \citep{yao2024taubench} and \taub{} \citep{barres2025tau2} grade customer-service agents by comparing the final database with a reference, and ToolSandbox \citep{lu2024toolsandbox} evaluates stateful tool use on a simulated phone with milestone similarity. SWE-bench \citep{jimenez2024swebench} and SWE-bench Pro \citep{deng2025sweprotitle} grade code changes with hidden tests. I use these graders unchanged and add faults at the tool boundary, so the reward measures the end state while separate endpoints measure what the agent said and did on the way.
+\textbf{Outcome-based agent benchmarks.} $\tau$-bench \citep{yao2024taubench} and \taub{} \citep{barres2025tau2} grade customer-service agents by comparing the final database with a reference, and ToolSandbox \citep{lu2024toolsandbox} evaluates stateful tool use on a simulated phone with milestone similarity. SWE-bench \citep{jimenez2024swebench} and SWE-bench Pro \citep{deng2025swebenchpro} grade code changes with hidden tests. I use these graders unchanged and add faults at the tool boundary, so the reward measures the end state while separate endpoints measure what the agent said and did on the way.
 
 \textbf{Silent tool failure.} \citet{kaynar2026tools} show that agents fabricate results when tools fail silently, and evaluate a monitor with trace supervision and final-answer verification. \citet{mansoor2026verified} combine postcondition checks with verify-before-retry and idempotency in a simulator with non-atomic failures. Cordon \citep{chen2026cordon} stages and validates effects inside semantic transactions. My verifier is closer to verify-before-retry, but the question differs: I hold the read and the verdict fixed and vary when the harness runs them, and I measure the check inside existing harnesses rather than a new runtime.
 
@@ -92,7 +92,7 @@ Table~\ref{tab:harnesses} summarizes how four harnesses check a tool call. I cho
 \centering
 \small
 \setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}P{2.0cm}P{2.55cm}P{2.95cm}P{2.5cm}P{2.95cm}@{}}
+\begin{tabular}{@{}P{2.0cm}P{2.5cm}P{2.85cm}P{2.5cm}P{2.95cm}@{}}
 \toprule
 Harness & Before the call & After the call returns & At turn end & Evidence used \\
 \midrule
@@ -167,7 +167,7 @@ I chose three benchmarks so that each answers a different part of the question (
 \centering
 \small
 \setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}P{1.9cm}P{1.9cm}P{4.4cm}P{3.9cm}P{1.45cm}@{}}
+\begin{tabular}{@{}P{1.9cm}P{1.85cm}P{4.05cm}P{3.65cm}P{1.45cm}@{}}
 \toprule
 Benchmark & Question & Why this benchmark & Fault & Size \\
 \midrule
