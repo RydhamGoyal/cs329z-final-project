@@ -1,4 +1,10 @@
-"""Selective verification at tau2's synchronous tool boundary."""
+"""Selective verification at tau2's synchronous tool boundary.
+
+This is the midway risk-policy verifier. Each write gets a risk score; when the
+policy selects it, the record is read back and compared with the user's visible
+request. A failed check rejects the rest of the batch and gives the agent one
+correction, or ends the episode. selective_verify.run drives it.
+"""
 from __future__ import annotations
 import json
 import random
@@ -139,6 +145,7 @@ class VerificationOrchestratorMixin:
                                     + "This write is not confirmed. Do not tell the user it succeeded. "
                                     "Later calls in this batch are rejected.")
                         event['feedback_to_agent'] = feedback
+                        # An irreversible write or a second failure ends the episode.
                         if call.name in IRREVERSIBLE or self.corrections >= 1:
                             from tau2.data_model.simulation import TerminationReason
                             self.done = True

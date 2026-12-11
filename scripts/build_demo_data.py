@@ -1,4 +1,9 @@
-"""Prepare a safe, local replay bundle from completed tau2 traces."""
+"""Prepare a safe, local replay bundle from completed tau2 traces.
+
+Writes the curated traces, catalog.json and summary.json under demo/data from the saved
+policy-comparison runs (outputs/policy_comparison). Run before deploying demo/:
+    python3 -m scripts.build_demo_data
+"""
 
 from __future__ import annotations
 
@@ -10,13 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS = ROOT / "outputs"
 DESTINATION = ROOT / "demo" / "data"
 COLLECTIONS = {
-    "development": OUTPUTS / "benchmark_final_dev",
-    "held-out": OUTPUTS / "benchmark_heldout",
-    "repeats": OUTPUTS / "benchmark_repeats",
+    "development": OUTPUTS / "policy_comparison" / "development",
+    "held-out": OUTPUTS / "policy_comparison" / "heldout",
+    "repeats": OUTPUTS / "policy_comparison" / "repeats",
 }
 FAULTS = {
-    "fault-risk": OUTPUTS / "controlled_task41_risk_replay_safe.json",
-    "fault-none": OUTPUTS / "controlled_task41_none_fault.json",
+    "fault-risk": OUTPUTS / "policy_comparison" / "controlled_fault" / "controlled_task41_risk_replay_safe.json",
+    "fault-none": OUTPUTS / "policy_comparison" / "controlled_fault" / "controlled_task41_none_fault.json",
 }
 CURATED = {
     "development-dev_task41_seed42_risk": {
@@ -147,10 +152,10 @@ def build(destination: Path = DESTINATION) -> dict:
         if path.stem not in CURATED:
             path.unlink()
 
+    # Development task IDs do not overlap the five held-out task IDs.
     heldout = [trace for trace in natural if trace["task_id"] in {"17", "42", "71", "97", "102"}
                and trace["seed"] == 42 and trace["policy"] in
                {"none", "final-only", "exhaustive", "random", "risk"}]
-    # Development task IDs do not overlap the five held-out task IDs.
     policy_rows = []
     for policy in ("none", "final-only", "exhaustive", "random", "risk"):
         items = [trace for trace in heldout if trace["policy"] == policy]

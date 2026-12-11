@@ -3,10 +3,10 @@ import json
 
 import pytest
 
-from scripts.experiment import SUITES
-from scripts.run_heldout_suite import development_rate, MODEL
-from scripts.summarize_comparison import summarize_directory
-from scripts.validate_traces import validate
+from scripts.policy_comparison.experiment import SUITES
+from scripts.policy_comparison.run_heldout_suite import development_rate, MODEL
+from scripts.policy_comparison.summarize_comparison import summarize_directory
+from scripts.policy_comparison.validate_traces import validate
 
 
 def test_heldout_random_rate_is_frozen_from_development_only(tmp_path):

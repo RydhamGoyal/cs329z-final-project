@@ -1,0 +1,13 @@
+<section id="harnesses">
+<p class="eyebrow">Background</p>
+<h2>Existing Agent Harnesses</h2>
+<div class="grid5" style="grid-template-columns:240px 1fr 1fr 1fr 1.1fr">
+<p class="gh"> </p><p class="gh">Before the call runs</p><p class="gh">After the call returns</p><p class="gh">At the end of the turn</p><p class="gh">Evidence the check uses</p>
+<p class="gname">Claude Code auto mode</p><p class="gcell on">A classifier reviews the proposed call and can block it.</p><p class="gcell none">No check</p><p class="gcell none">No check</p><p class="gcell">The transcript and the proposed action, without tool outputs.</p>
+<p class="gname">Codex CLI</p><p class="gcell none">No check</p><p class="gcell on">apply_patch reports “Success” without re-reading the file.</p><p class="gcell none">No check</p><p class="gcell">The tool’s own report. Hooks exist but are off by default.</p>
+<p class="gname">Hermes Agent</p><p class="gcell none">No check</p><p class="gcell on">The system prompt asks the model to read back external writes.</p><p class="gcell on">An opt-in guard nudges if code changed without a passing check.</p><p class="gcell">What the model chooses to read. File edits are not re-verified.</p>
+<p class="gname">Shepherd</p><p class="gcell none">No check</p><p class="gcell on">A supervisor reviews periodic summaries of tool events and can steer.</p><p class="gcell none">No check</p><p class="gcell">Tool events as reported, not fresh reads of the state.</p>
+<p class="gname" style="color:#2058B8">My hooks</p><p class="gcell ours">Shared preflight in retail, the same as the auto-mode baseline.</p><p class="gcell ours">The harness reads the state before a dependent call or a success claim.</p><p class="gcell ours">Existing tests for files no check has covered (coding only).</p><p class="gcell ours">Fresh reads of the store or files, made by the harness itself.</p>
+</div>
+<aside>I looked at how today’s most widely used agent harnesses handle this. I picked Claude Code and Codex, the two most popular coding agents, along with Hermes Agent, a popular open-source agent, and Shepherd, a research system where a supervisor model watches a worker. The table shows when each one checks a tool call, and what it looks at. Claude Code’s auto mode checks before a call runs, so it never sees the result. Codex reports a file edit as successful without re-reading the file. Hermes leaves it to the model, through its prompt. And Shepherd’s supervisor only sees summaries of what the tools reported. None of them has the harness read the real state when a later step depends on it, which is the gap I worked on.</aside>
+</section>

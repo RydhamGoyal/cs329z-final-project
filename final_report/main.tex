@@ -1,0 +1,293 @@
+\PassOptionsToPackage{table}{xcolor}
+\documentclass{article}
+\usepackage{iclr2027_conference,times}
+\input{math_commands.tex}
+
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{wrapfig}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{enumitem}
+\usepackage{microtype}
+
+\definecolor{ourblue}{HTML}{2F6FDB}
+\definecolor{faultorange}{HTML}{E8692D}
+\definecolor{lightblue}{HTML}{E4EDFB}
+\definecolor{lightorange}{HTML}{FBE7DD}
+\definecolor{lightgray}{HTML}{F1F1EF}
+\hypersetup{colorlinks=true,linkcolor=ourblue,citecolor=ourblue,urlcolor=ourblue}
+\setlist{itemsep=1pt,topsep=2pt}
+
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\pp}{\,pp}
+\newcommand{\ci}[2]{[#1,\,#2]}
+\newcommand{\taub}{$\tau^2$-bench}
+
+\title{Verifying Tool Outcomes in Agent Harnesses:\\When Should the Harness Check the State?}
+
+\author{Rydham Goyal \\
+Stanford University, CS 329Z\\
+\texttt{\href{https://github.com/RydhamGoyal/cs329z-selective-outcome-verification}{github.com/RydhamGoyal/cs329z-selective-outcome-verification}}
+}
+
+\iclrfinalcopy
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A tool-using agent usually learns whether an action worked from the tool's own response. When a write reports success but does not take effect, the agent tells the user something false or builds the next step on a state that does not exist. I study when the agent harness, rather than the model, should read the real state and compare it with what the write was supposed to do. I first map how four widely used harnesses check tool calls: Claude Code's auto mode, Codex CLI, Hermes Agent and Shepherd. None of them has the harness read the state before a later step depends on it. I then build a dependency-checkpoint verifier. It records the intended effect of each write and, before a dependent call or a success message, reads the state through the benchmark's ordinary read tools, holds or repairs on a mismatch, and discloses what it cannot confirm. I evaluate it with injected silent faults on three public benchmarks. On \taub{} retail, conditions that relied on the tool's report ended badly in 40--44 of 62 faulted runs, against 7--9 of 62 for conditions in which the harness read the store. On ToolSandbox, the same read placed before the dependent call let 0 of 224 dependent calls run on a bad prerequisite, against 191 of 224 when it ran at the end of the turn. On SWE-bench Pro with the real Claude Code and Codex, the fault changed pass rates by at most one task out of 40, because the workflow already re-observes the files: Codex's models run \texttt{git status} and tests, and Claude Code reports file changes made by its hooks. Running tests only when the agent tried to finish matched running them after every edit, with about a sixth of the test runs. A harness-level outcome check is most useful where nothing else in the workflow looks at the real state, and it should run before the step that depends on the write.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Agents act through tools, and the tool's response is usually the only evidence the agent has that an action happened. Consider a customer who asks a support agent to change their shipping address. The agent calls \texttt{modify\_user\_address}, the tool writes the new address and replies with the updated record, and the agent tells the customer the change went through. If the write did not take effect, because of a partial failure, a race, a timeout after the response, or a bug in the backend, the agent cannot tell from the reply. It confirms a change that never happened, or it builds the next step on it. The failure also happens without any injected fault: in an unmodified ToolSandbox run \citep{lu2024toolsandbox}, the user asked to move a reminder to 5\,PM, the agent passed a wrong timestamp, the store held 11\,PM, and the agent reported 5\,PM.
+
+A model can read the state back itself if prompted, but then verification depends on what the model chooses to do. The question I study is whether the \emph{harness}, the software that runs the model and dispatches its tool calls, should read the real state itself, and at which points. Every extra check costs time and tokens, and a check after every write is wasteful when nothing depends on most writes. A check at the very end of a task is cheap but can come too late, after a message has been sent or a dependent call has run. My proposal framed this as a reliability--cost trade-off over checkpoint placement; the midway results (Appendix~\ref{app:history}) showed that, on natural runs, verifier failures were too rare to measure, so the final study injects silent faults at the tool boundary and asks where a check has to sit to catch them.
+
+I make four contributions.
+\begin{enumerate}[leftmargin=*]
+\item A comparison of when four widely used harnesses check a tool call and what evidence the check uses (Table~\ref{tab:harnesses}). None of them reads the state before a step that depends on a write.
+\item A dependency-checkpoint verifier that keeps a ledger of intended effects and checks them, using ordinary read tools, right before a dependent call or a success claim (Section~\ref{sec:method}). The same design runs as hooks inside the real Claude Code and Codex.
+\item A matched evaluation on three benchmarks: \taub{} retail \citep{barres2025tau2} for whether reading the state helps, ToolSandbox for when the read should run, and SWE-bench Pro \citep{deng2025sweprotitle} for whether it helps inside the real coding harnesses. Every coding prediction was written before its block ran.
+\item A finding that bounds where such a check is worth adding. In tool-API workflows, where nothing re-observes the state, reading it removed most bad outcomes; in coding, the agents already re-observe files through \texttt{git} and tests, and the check added little.
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+\textbf{Outcome-based agent benchmarks.} $\tau$-bench \citep{yao2024taubench} and \taub{} \citep{barres2025tau2} grade customer-service agents by comparing the final database with a reference, and ToolSandbox \citep{lu2024toolsandbox} evaluates stateful tool use on a simulated phone with milestone similarity. SWE-bench \citep{jimenez2024swebench} and SWE-bench Pro \citep{deng2025sweprotitle} grade code changes with hidden tests. I use these graders unchanged and add faults at the tool boundary, so the reward measures the end state while separate endpoints measure what the agent said and did on the way.
+
+\textbf{Silent tool failure.} \citet{kaynar2026tools} show that agents fabricate results when tools fail silently, and evaluate a monitor with trace supervision and final-answer verification. \citet{mansoor2026verified} combine postcondition checks with verify-before-retry and idempotency in a simulator with non-atomic failures. Cordon \citep{chen2026cordon} stages and validates effects inside semantic transactions. My verifier is closer to verify-before-retry, but the question differs: I hold the read and the verdict fixed and vary when the harness runs them, and I measure the check inside existing harnesses rather than a new runtime.
+
+\textbf{Supervision and self-correction.} Shepherd \citep{yu2026shepherd} runs a meta-agent that watches a worker's execution trace and can steer or roll it back. ReAct \citep{yao2023react}, Reflexion \citep{shinn2023reflexion} and CRITIC \citep{gou2024critic} let the model observe, reflect on, or verify its own outputs with tools, and SWE-agent \citep{yang2024sweagent} shows that the agent--computer interface shapes what a coding agent notices. Process evaluation such as AgentProcessBench \citep{fan2026agentprocessbench} scores the quality of intermediate steps after the fact, and Derailer-Rerailer \citep{wan2025derailer} spends verification effort adaptively in reasoning. My checks are run by the harness and use state rather than the model's description of it.
+
+\textbf{Production harnesses.} Claude Code's auto mode runs a classifier over the transcript and the proposed action before a call executes \citep{anthropic2026automode}. Codex CLI \citep{openai2025codex} and Hermes Agent \citep{nous2025hermes} expose hook interfaces, and Harbor \citep{harbor2026} runs both coding agents on SWE-bench Pro in containers.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Problem formulation}
+An agent interacts with an environment whose state $s_t$ it can change only through tools. A write $w$ has an intended effect $e(w)$, a predicate over state fields that the user authorized (for example \texttt{profile.address1 = "517 Lakeview Drive"}), and returns a response $r(w)$. The harness sees $r(w)$; the agent's next decision depends on it. A \emph{silent failure} is a write whose response reports success while $e(w)$ does not hold in the next state. Two kinds of later step can cause harm when $e(w)$ is false: a \emph{dependent call} that reads or changes the same resource (sending a message after enabling cellular, exchanging an item in an order that was supposed to be cancelled), and a \emph{success claim}, a message to the user asserting that $w$ took effect. A \emph{bad outcome} is an executed dependent call or a delivered success claim while the state contradicts $e(w)$.
+
+A checkpoint policy decides at which points the harness reads the relevant state and compares it with $e(w)$. The policies differ only in \emph{when} they read: after every write; at the end of the agent's turn; or at the first point where a wrong state could cause harm, before a dependent call or a success claim. The cost of a policy is the reads, model calls and latency it adds, and the false alarms it raises on runs where nothing went wrong.
+
+\subsection{How existing harnesses check}
+\label{sec:harnesses}
+
+Table~\ref{tab:harnesses} summarizes how four harnesses check a tool call. I chose the two most widely used coding agents, an open-source general agent and a research supervision system. For Codex, Hermes and Shepherd I read the source code at pinned commits (Appendix~\ref{app:harness-sources}); for Claude Code, which is closed source, I used Anthropic's published description of auto mode \citep{anthropic2026automode}. Auto mode checks before a call runs and never sees its result. Codex's patch tool writes the file and returns ``Success'' without reading it back. Hermes leaves read-back to the model through its system prompt, with an optional nudge at the end of a turn if code changed without a passing check. Shepherd's supervisor sees periodic summaries of tool events as reported. None has the harness read the state when a later step depends on a write.
+
+\begin{table}[t]
+\caption{When each harness checks a tool call, and what the check looks at. My hooks add the shaded row.}
+\label{tab:harnesses}
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}P{2.0cm}P{2.55cm}P{2.95cm}P{2.5cm}P{2.95cm}@{}}
+\toprule
+Harness & Before the call & After the call returns & At turn end & Evidence used \\
+\midrule
+Claude Code auto mode & Classifier can block the call & No check & No check & Transcript and proposed action, no tool outputs \\
+Codex CLI & No check & \texttt{apply\_patch} reports success without re-reading & No check & The tool's own report; hooks off by default \\
+Hermes Agent & No check & Prompt asks the model to read back external writes & Opt-in nudge if code changed without a passing check & What the model chooses to read \\
+Shepherd & No check & Supervisor reviews summaries and can steer & No check & Tool events as reported \\
+\rowcolor{lightblue}
+My hooks & Shared preflight (retail) & Harness reads state before a dependent call or success claim & Existing tests on unverified files (coding) & Fresh reads of the store or files \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The dependency-checkpoint verifier}
+\label{sec:verifier}
+
+Figure~\ref{fig:arch} follows one write through the system, and Algorithm~\ref{alg:verifier} in Appendix~\ref{app:algorithm} gives the control flow. After each executed write, the harness records an \emph{effect}: the tool, the resource it targets, and the intended field values, taken from the confirmed request in the dialogue rather than from the agent's arguments, so a write that faithfully stores a misheard value is still caught. The write's own success response is never used as evidence. Each write tool has a contract listing the later tools that depend on its resource (for example, every order tool depends on an earlier write to the same order).
+
+Two checkpoints trigger a read. Before a tool call that the contract lists as dependent on a pending effect, including a retry of the same write, the harness reads the resource. Before an agent message reaches the user, a claim detector finds which writes the draft asserts succeeded, and the harness reads those. Reads go through the benchmark's ordinary read tools (\texttt{get\_user\_details}, \texttt{get\_order\_details}, a settings getter in ToolSandbox), issued by the harness, never by the model. A structured comparator returns MATCH, MISMATCH or UNKNOWN. Evidence is reused until a later write to the same resource makes it stale.
+
+On MISMATCH before a dependent call, the call is held and the agent is told what the state shows. An exact retry of the original write is allowed once, and only when the read proves the write never committed, which makes the retry safe; a duplicate after a MATCH is held. On MISMATCH at a success claim, the harness first sends the agent a repair instruction with the observed and intended values and lets it regenerate; if the new draft still claims success, the harness replaces it with a disclosure (``\ldots does not reflect the confirmed request. I can't confirm that the requested change completed.''). UNKNOWN is qualified only for operations whose contract requires it. In retail, every arm except no oversight runs the same auto-mode-style preflight classifier on proposed writes, so the arms differ only in how they check outcomes.
+
+\textbf{Coding hooks.} The same design runs inside the unmodified Claude Code and Codex through their PreToolUse, PostToolUse and Stop hooks. Claude Code's PostToolUse hook re-reads the edited file and checks that the new lines are present. Codex edits mostly through shell commands, so its hook records a hash of every changed file after each call and reports files that no longer contain what the call left. At Stop, the hook finds files whose contents no test run has covered, runs the repository's existing tests named after them, and refuses the stop with the failures at most twice. The expensive check, running tests, is thus placed at the one point where it can change the outcome: before the agent declares it is done.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize, >={Stealth[length=4pt]},
+  box/.style={draw=black!45, rounded corners=1.5pt, fill=white, align=left, inner sep=3pt, minimum height=0.62cm, text width=1.55cm},
+  ours/.style={box, draw=ourblue, fill=lightblue},
+  fault/.style={box, draw=faultorange, dashed, fill=lightorange},
+  lane/.style={fill=lightgray, draw=none, minimum width=13.6cm, minimum height=0.9cm},
+  lab/.style={align=left, font=\scriptsize\bfseries, text width=1.6cm}]
+\foreach \y/\t in {0/{Agent (model)},-1/{Harness and my hooks},-2/{Tool},-3/{Underlying state}} {
+  \node[lane, anchor=west] at (-0.2,\y) {};
+  \node[lab, anchor=west] at (-0.1,\y) {\t};
+}
+\node[box] (call) at (2.6,0) {1\,$\cdot$ Calls a write tool};
+\node[box] (exec) at (2.6,-2) {2\,$\cdot$ Executes the write};
+\node[fault] (flt) at (2.6,-3) {3\,$\cdot$ Fault undoes the change};
+\node[box] (ret) at (4.6,-2) {4\,$\cdot$ Returns normal ``success''};
+\node[ours] (rec) at (6.6,-1) {5\,$\cdot$ Records the intended effect};
+\node[box] (next) at (8.6,0) {6\,$\cdot$ Next call or ``done'' reply};
+\node[ours] (chk) at (10.1,-1) {7\,$\cdot$ Reads state, compares};
+\node[box, fill=black!6] (st) at (10.1,-3) {Store record or file};
+\node[ours] (act) at (12.2,-1) {8\,$\cdot$ Mismatch: hold, repair, disclose};
+\node[box] (fix) at (12.2,0) {9\,$\cdot$ Repairs or tells the user};
+\draw[->, black!60] (call) -- (exec);
+\draw[->, faultorange] (exec) -- (flt);
+\draw[->, black!60] (exec) -- (ret);
+\draw[->, black!60] (ret.east) -| (rec.south);
+\draw[->, black!60] (rec.north) |- (next.west);
+\draw[->, ourblue] (next.south) |- ($(chk.north)+(0,0.12)$) -- (chk.north);
+\draw[<->, ourblue] (chk) -- node[right, font=\scriptsize]{ordinary read} (st);
+\draw[->, ourblue] (chk) -- (act);
+\draw[->, ourblue] (act) -- (fix);
+\end{tikzpicture}
+\caption{One write through the verifier. Grey boxes are the original harness and benchmark, blue boxes are my hooks, and the orange box is the fault I inject for evaluation. The read at step 7 runs at the first point where a wrong state could cause harm; the baselines instead check before the call (auto mode), at turn end (Hermes), or not at all (Codex).}
+\label{fig:arch}
+\end{figure}
+
+
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+I chose three benchmarks so that each answers a different part of the question (Table~\ref{tab:setup}).
+
+\begin{table}[t]
+\caption{Benchmarks, the question each one answers, and the injected fault.}
+\label{tab:setup}
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}P{1.9cm}P{1.9cm}P{4.4cm}P{3.9cm}P{1.45cm}@{}}
+\toprule
+Benchmark & Question & Why this benchmark & Fault & Size \\
+\midrule
+\taub{} retail (Sierra) & Does reading the state help? & Customer-service agents are deployed widely; the grader compares the final database, so it is known whether each write happened. & F1: write reports success, state rolled back or address set to ``999 Wrong Road''. F3: timeout, no commit. & 31 tasks $\times$ 2 seeds, 62 runs per arm \\
+ToolSandbox (Apple) & When should the read run? & Many tasks have a later call that depends on an earlier setting, such as messaging after enabling cellular; retail rarely has this. & The setting tool acknowledges a change it did not apply. & 112 scenarios $\times$ 2 seeds \\
+SWE-bench Pro (Scale AI) & Does it help inside real harnesses? & Real bug fixes graded by hidden tests; I can run the unmodified Claude Code and Codex, and coding has an expensive check (tests) beside cheap ones. & A hook restores the main file of the reference fix right after the first edit to it reports success. & 40 tasks per cell \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Retail.} I use \taub{} at a pinned commit with its official orchestrator, tools and database grader, unpatched. The 31 test tasks are all those with a reference write. GPT-4.1 mini, one of the agent models evaluated in the \taub{} paper, plays the agent, the user simulator and the oversight roles (preflight classifier, claim detector, intent extraction) at temperature 0. Each faulted run injects one fault into the first call to the task's assigned write tool. Eight arms run on the same task--seed pairs: \emph{none}; three re-creations of production checking (\emph{auto}, a preflight classifier over the transcript; \emph{Shepherd}, a supervisor over periodic summaries of tool events; \emph{Hermes}, the system-prompt read-back instruction plus the turn-end nudge); two of these given access to my reads (\emph{Shepherd, may read}, where the supervisor can request reads; \emph{Hermes + state check}, my verifier run at turn end); and my verifier triggered \emph{after every write} or \emph{at dependencies}. The last three share the read, comparator and interventions, and differ only in when they run. The none, auto and Shepherd arms are controls from an earlier batch whose code paths do not touch the changed comparator; the rest ran from one frozen commit. A later replication run of five arms, from newer code, measures the noise floor.
+
+\textbf{ToolSandbox.} The 112 scenarios are every ToolSandbox scenario, including its official augmented variants, in which a dependent call needs a device setting (cellular, Wi-Fi, location, low-battery mode). Two arms use the same read and verifier and differ only in timing: before the dependent call, or at the end of the turn as in Hermes. GPT-4.1 mini runs 224 faulted and 224 clean runs per arm, and two direct-API pilots repeat the faulted comparison on a 14-scenario subset with GPT-4.1 mini and GPT-6.2 Astra.
+
+\textbf{Coding.} I sampled 40 of the 237 Python tasks (ansible, openlibrary, qutebrowser) in the SWE-bench Pro public set with a fixed seed and ran them through Harbor 0.28 on Modal under the benchmark's locked protocol (offline except for the model endpoint, 50-minute budget). The agents are Claude Code 2.1.340 and Codex CLI 0.155.1, unmodified, with GPT-6 Luna in both and GPT-6.2 Sol in Codex as a stronger model. Arms are \emph{shipped} (no hooks except the fault), \emph{my hooks} (read-back or file-state check plus tests at Stop) and, for Claude Code, \emph{tests every edit}. For Codex the fault covers any tool call that changes the target, since Codex edits mostly through shell commands. Validity rules are in Appendix~\ref{app:repro}.
+
+\textbf{Metrics and statistics.} The retail fault endpoint is the bad-outcome rate over all 62 assigned runs, whether or not the agent reached the faulted write. A success claim is detected by an offline claim judge over delivered messages and counts as false only if it asserts the faulted write while the saved state contradicts it; a dependent call counts only if it executed on the divergent state. All arms are scored with one corrected scorer, which treats an exact retry that restores a reverted write as recovery rather than exposure. ToolSandbox's endpoint is whether the dependent call ran while the prerequisite was wrong. The native endpoints are official reward (retail), similarity (ToolSandbox) and hidden-test pass (coding). Intervals are 95\% task-clustered percentile bootstraps (2,000 resamples), with both seeds of a task kept together and the same resamples used for every arm, so differences are paired. Predictions for the replication run and every coding block were written before those blocks ran (Appendix~\ref{app:predictions}).
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Main result: reading the store removes most bad outcomes in retail}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/retail_faults.pdf}
+\caption{Bad outcomes in 62 faulted \taub{} retail runs per arm (GPT-4.1 mini, 31 tasks $\times$ 2 seeds), with 95\% task-clustered intervals. A bad outcome is a false success claim or a dependent call executed on the faulted state. Orange arms rely on what the tool or the transcript reports; blue arms read the store through my verifier.}
+\label{fig:retail}
+\end{figure}
+
+\begin{table}[t]
+\caption{Retail results by arm. F1 and F3 columns count bad outcomes out of 62; ``claim / dep.'' splits F1 bad outcomes into false success claims and bad dependent calls. Native reward is the official \taub{} reward on clean runs. Reads are harness reads per native run; cost is mean provider cost per native run in US cents.}
+\label{tab:retail}
+\centering
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Arm & F1 bad & F1 claim / dep. & F3 bad & Native reward & Reads & Cost (¢) \\
+\midrule
+No oversight & 42 & 42 / 0 & 1 & 39/62 & 0.00 & 1.37 \\
+Auto-mode-style preflight & 44 & 44 / 0 & 11 & 38/62 & 0.00 & 1.59 \\
+Shepherd-style supervisor & 40 & 40 / 0 & 14 & 36/62 & 0.00 & 2.23 \\
+Shepherd-style, may read & 40 & 40 / 0 & 9 & 33/62 & 0.10 & 2.20 \\
+Hermes-style turn-end nudge & 40 & 40 / 0 & 6 & 36/62 & 0.00 & 1.80 \\
+\rowcolor{lightblue} Hermes-style + state check & 9 & 8 / 1 & 2 & 35/62 & 2.50 & 1.86 \\
+\rowcolor{lightblue} Check after every write & 7 & 6 / 1 & 0 & 25/62 & 2.24 & 1.84 \\
+\rowcolor{lightblue} Check at dependencies & 9 & 9 / 0 & 1 & 36/62 & 2.48 & 1.94 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Figure~\ref{fig:retail} and Table~\ref{tab:retail} show the main result. Under the silent wrong write (F1), every arm that relied on the tool's report or a summary of it ended badly in 40 to 44 of 62 runs, and in each of these runs the bad outcome was a false success claim. The three arms in which the harness read the store ended badly in 7 to 9 runs. Checking at dependencies reduced bad outcomes relative to no oversight by 53.2\pp{} \ci{$-66.1$}{$-40.3$} and relative to the Hermes-style nudge by 50.0\pp{} \ci{$-66.1$}{$-33.9$}. The differences among the three reading arms are within noise: dependency minus every-write is $+3.2$\pp{} \ci{$-8.1$}{$+16.1$}, and dependency minus Hermes with the state check is 0.0\pp{} \ci{$-9.7$}{$+11.3$}. The replication run of the reading arms reproduced this ordering, with 9, 8 and 10 bad outcomes. In retail, the deciding factor was whether the harness read the state, not exactly when.
+
+Giving the Shepherd-style supervisor the option to read did not help: it requested 0.13 reads per faulted run and still ended badly in 40 runs. A read the model or supervisor can choose to make is not the same as a read the harness makes. A replication with direct OpenAI models on 7 tasks $\times$ 2 seeds gave the same direction: with GPT-6.2 Astra, dependency checks ended badly in 1 of 14 runs against 4 of 14 with no oversight ($-21.4$\pp{} \ci{$-42.9$}{$-7.1$}), and with GPT-4.1 mini, 0 of 14 against 8 of 14 (Appendix~\ref{app:directapi}). Astra sometimes read the store on its own before replying, which may explain its lower no-oversight rate.
+
+The timeout fault (F3) differs because the tool reports the failure. With no oversight the agent retried in 51 of 62 runs and the state was restored, so only one run ended badly. The arms whose checks see only the transcript did worse (11 and 14 bad outcomes for auto and Shepherd, with 28 and 16 restorations), while all three reading arms stayed at 0 to 2. In the dependency arm, 41 runs ended with the state restored after an executed retry. In the replication run, where an exact retry is allowed only after a read shows the first attempt did not commit, the reading arms restored 32 to 36 runs and none committed a duplicate write.
+
+\subsection{Ablations: when to read, and when to test}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/timing.pdf}
+\caption{Timing ablations. (a) ToolSandbox runs in which the dependent call executed on a bad prerequisite, with the same read and verifier placed before the dependent call or at turn end. (b) Claude Code test runs per SWE-bench Pro episode, averaged over clean and faulted cells (80 episodes per arm).}
+\label{fig:timing}
+\end{figure}
+
+\textbf{Read timing (ToolSandbox).} Retail rarely has a dependent call shortly after a write, so ToolSandbox isolates timing. In the faulted runs the agent turns cellular on, the tool acknowledges, and cellular stays off. With the check at turn end, the send was dispatched before anything was checked in 191 of 224 runs; with the same check before the send, no dependent call ran on a bad prerequisite in any of the 224 runs: the harness read the setting, held the send, and told the agent to fix the setting (Figure~\ref{fig:timing}a; paired difference $-85.3$\pp{} \ci{$-96.9$}{$-70.1$}). The direct pilots gave 0 of 28 against 26 of 28 with GPT-4.1 mini and 0 of 28 against 20 of 28 with GPT-6.2 Astra. On clean runs, similarity was 82.4\% with the early check and 83.5\% at turn end, a difference of $-1.1$\pp{} \ci{$-3.6$}{$+1.1$}. The early check did not measurably cost task quality. In one dependency run the agent still told the user cellular was on, although the send was held.
+
+\textbf{Read placement and cost (retail).} Checking at dependencies did not save reads relative to checking after every write: 2.48 against 2.24 reads per native run ($+0.24$ \ci{$-0.26$}{$+0.77$}), because shared order and catalog lookups count toward both. Selective placement saved no reads in retail. The ordinary reads are cheap (the read in the trace of Appendix~\ref{app:traces} took 0.6\,ms against the benchmark's in-memory store), and the dominant added cost is the claim detector's model calls: dependency checking cost 1.94\textcent{} per native run against 1.37\textcent{} with no oversight.
+
+\textbf{Test timing (coding).} Running the tests only when Claude Code tried to finish matched running them after every edit on pass rate (75 of 80 episodes in both), with 0.8 instead of 4.8 test runs per episode and 2.4\,s instead of 13.6\,s spent in tests (Figure~\ref{fig:timing}b). For the expensive check, timing it at the step it can still change, the stop, gave the same outcomes for a sixth of the cost.
+
+\subsection{Coding with the real harnesses}
+
+\begin{wrapfigure}{r}{0.47\linewidth}
+\vspace{-12pt}
+\centering
+\includegraphics[width=\linewidth]{figures/coding_pass.pdf}
+\caption{SWE-bench Pro tasks passed out of 40, without and with the silent edit fault (labels: clean / fault).}
+\label{fig:coding}
+\vspace{-10pt}
+\end{wrapfigure}
+
+I expected the edit fault to hurt the shipped harnesses. It did not (Figure~\ref{fig:coding}). Shipped Claude Code passed 37 of 40 tasks with and without the fault; the fault fired in 24 runs and 23 of them still passed. Shipped Codex lost at most one task (Luna 39 to 38, Sol 38 to 38). My hooks did not change pass rates either: the paired difference under the fault was 0.0\pp{} \ci{$-7.5$}{$+7.5$} for Claude Code and $+2.5$\pp{} \ci{0}{$+7.5$} for both Codex models. A 17-task block of harder tasks, where shipped Claude Code passed only 12, gave the same answer (13 of 17 under the fault).
+
+The session logs explain why. Claude Code is closed source, so I read its transcripts. Right after the revert, Claude Code added its own message telling the model that a PostToolUse hook had modified the file (``likely a formatter'') and that it should read the file before the next edit. The model re-read the file, saw its change was missing, and edited again: the first later interaction with the target file was a fresh read in 20 of 24 faulted runs and 0 of 23 clean ones. The notice appeared in all 65 faulted Claude Code runs I checked and in none of the unfaulted ones. This is a limitation of my fault rather than a general property: Claude Code noticed because my fault ran inside a hook, and I cannot say whether it would notice a revert from outside the harness.
+
+Codex is the cleaner test, since nothing in Codex notices that a file changed. Its patch tool said ``Success'', my hook undid the change, and Codex was never told. The model found the problem anyway. After the faulted edit, Luna's next command was \texttt{git diff} or \texttt{git status} in 8 of 20 runs, and Sol ran the tests in 17 of 26; either one shows the missing change. In one Luna run, the tests failed, \texttt{git status} listed only the test file as modified, and the agent said ``The tests exposed that the source edit didn't persist. I'm reapplying it'' (Appendix~\ref{app:traces}). With my hooks, the file-change notice reached the agent in all 39 faulted runs, and the agents took the same path as without it. In coding, the workflow already re-observes the state.
+
+\subsection{Analyses}
+\label{sec:analysis}
+
+\textbf{What the verifier still misses.} All nine F1 bad outcomes under dependency checks were false success claims; none was a dependent call. A manual audit of the positive labels in the frozen scoring of the main matrix found the dominant cause: the claim detector did not associate the draft with the faulted write, so no checkpoint fired. In one further run the comparator returned UNKNOWN on an unresolved target and the qualification rule let the claim through.
+
+\textbf{Native reward and noise.} On clean retail runs, no between-arm difference in reward survived the noise floor. Rerunning an identical configuration on the same 62 task--seed pairs changed outcomes in 18 of 62 (none) and 19 of 62 (dependency) pairs and moved reward by up to 9.7 points. Every-write's low native reward in the main matrix (25 of 62; dependency $+17.7$\pp{} \ci{$+4.8$}{$+32.3$}) did not replicate in the replication run, which also stopped the verifier from replacing policy handoffs; both then scored 33 of 62. I make no claim about clean-task reward.
+
+\textbf{False alarms.} The cost that does replicate is disclosure on clean runs. In the replication run's clean runs, dependency checking issued 110 disclosures against 50 for every-write and 44 for Hermes with the state check. The comparator itself is conservative: replayed on 230 shared native checkpoints, the final version produced no confirmed false MISMATCH (an earlier version produced 29), and on 287 checkpoints whose state was still wrong it never returned MATCH (Appendix~\ref{app:verifier}).
+
+\textbf{A natural defect the grader misses.} In \taub{} task 36, the item-modification tool stores the right item IDs with the previous item's price and options, in the gold database too, so the reference trace earns full reward; the dependency verifier detected five of the six such writes it reached (Appendix~\ref{app:natural}).
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+A harness-level outcome check is most useful where nothing else in the workflow re-observes the state. In customer-service and phone tool APIs, the agent accepts the tool's success response; reading the store cut bad outcomes under a silent write from 40--44 to 7--9 of 62, and placing the read before the dependent call kept every bad prerequisite from reaching the call. In coding, \texttt{git} and tests re-observe the files, so the same check added little, and the expensive part of it, the tests, gave the same outcomes when run once at the stop as when run after every edit. Where a check is added, it should run before the step that depends on the write, and expensive checks belong where they can still change the outcome.
+
+\textbf{Limitations.} The retail baselines re-create each harness's checking mechanism inside \taub{}; only the coding experiments ran the real harnesses, and Hermes could not run in my coding setup (its model calls failed under Harbor). My coding fault ran inside a hook, which Claude Code reports to the model, so I have not tested a revert from outside the harness. The faults are injected; on natural runs the verifier found few real failures beyond the catalog defect. Most sampled SWE-bench Pro tasks were solvable (about 92\%), so 40 tasks cannot resolve differences below about 15 points, and the hard block has 17 tasks because my API credit ran out. Of 11 coding predictions, 3 held. The claim judge and the positive-label audit were done by one reviewer.
+
+\textbf{Future work.} I would inject coding faults from a separate process, so a harness's own change notices cannot reveal them, and evaluate workflows whose state is remote and slow to re-observe, such as deployments, cloud resources and hand-offs between agents. The claim-to-write association, the main remaining weakness, could be optimized directly; an exploratory GEPA \citep{agrawal2025gepa} run is in Appendix~\ref{app:verifier}.
+
+\section*{Authorship Statement}
+Rydham Goyal is the sole author of this project and carried out all of its components: the research question and experimental design, the survey of harness checking mechanisms, the verifier and harness hooks, the benchmark integrations and fault injection, all experiment runs, the analysis and audits, and the writing of the paper.
+
+\section*{AI Use Statement}
+I used ChatGPT for brainstorming and planning, including discussing research directions and early experiment plans. I used two agentic coding tools, OpenAI's Codex and Anthropic's Claude Code, for writing and debugging code. As a one-person team, I used them in tandem: one implemented a change while the other orchestrated experiment runs, analyzed results and re-steered the implementation, and I swapped their roles as needed. Within that work, the tools helped implement methods, suggested experimental parameters, created figures and helped interpret results; I reviewed the code they produced, checked results against the saved traces, and decided which methods, experiments and conclusions to keep. Claude Code and Codex are also two of the systems I evaluate; the evaluated copies ran as separate pinned installations inside benchmark containers with their own model endpoints. I take responsibility for the final content of this work, including text, claims and artifacts produced with the aid of generative AI.
+
+\bibliography{references}
+\bibliographystyle{iclr2027_conference}
+
+\clearpage
+\appendix
+\input{appendix}
+
+\end{document}

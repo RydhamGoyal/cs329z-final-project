@@ -1,4 +1,8 @@
-"""Exercise the installed plugin via the real Hermes loader and tool dispatcher."""
+"""Exercise the installed plugin via the real Hermes loader and tool dispatcher, with no model key.
+
+Run it with the Hermes checkout on PYTHONPATH and its own interpreter:
+    PYTHONPATH=/path/to/hermes-agent:$PWD /path/to/hermes-agent/.venv/bin/python -m scripts.hermes_host_smoke
+"""
 
 import argparse
 import json
@@ -13,6 +17,7 @@ from selective_verify.hermes_host import CONSUME, PLUGIN, READ, WRITE, install_p
 
 def smoke(home):
     os.environ["HERMES_HOME"] = str(home)
+    # The plugin's demo adapter stores a wrong value on the first write only.
     os.environ["SV_HERMES_DEMO_WRONG_WRITE_ONCE"] = "1"
     install_plugin(home)
     (home / "config.yaml").write_text(f"plugins:\n  enabled:\n    - {PLUGIN}\n")

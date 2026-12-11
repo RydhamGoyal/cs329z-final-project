@@ -1,4 +1,9 @@
-"""Retail contracts and matched oversight arms for the stress experiment."""
+"""Retail contract layer: RetailOversight and RetailAgent on the shared controller.
+
+run_trial uses this layer for fault-family and offline-reviewed runs. It adds
+structured intent extraction, reference resolution, write-ID claim association,
+and the retry-after-non-commit rule to the matched oversight arms.
+"""
 
 from dataclasses import asdict
 from copy import deepcopy
@@ -16,7 +21,7 @@ from .intent import (ADDRESS, CANCEL_REASON_UNRESOLVED, CATALOG_UNRESOLVED, INTE
 from .outcomes import Verdict, compare_effect
 from .retail_catalog import CATALOG_MISSING, EXCHANGE_PRICE_MISSING, changed_items
 from .retail_evidence import READERS, ReferenceResolver, demonstrable_noncommit
-from .tier1 import Oversight, SHEPHERD, as_dialogue, parse_object, resource
+from .oversight import Oversight, SHEPHERD, as_dialogue, parse_object, resource
 
 
 ORDER_TOOLS = ("cancel_pending_order", "return_delivered_order_items", "exchange_delivered_order_items",
@@ -35,6 +40,9 @@ of help, or next steps. Keep the same write_ids contract.
 CLAIM_DETAIL_FIELDS = {"resource", "items", "options", "address", "payment_destination",
                        "refund_amount", "refund_completed", "reason"}
 PROFILE_PAYMENT_WRITES = {"cancel_pending_order", "modify_pending_order_items", "modify_pending_order_payment"}
+# A pending cancellation or item change gates every later pending-order write on
+# the same order. A payment, order address or profile address change gates only
+# a repeat of itself. Each delivered-order write gates both delivered-order writes.
 CONTRACTS = {
     **{name: Contract("order_id", "get_order_details",
                       PENDING_TOOLS if name in PENDING_TOOLS[:2] else (name,))
@@ -215,8 +223,10 @@ class RetailOversight(Oversight):
     def relevant(self, call, effect):
         if resource(call.name, call.arguments) != effect.resource:
             return False
-        # A same-operation retry consumes the earlier outcome only while that
-        # outcome is ambiguous. It never turns an ordinary read into a dependency.
+        # Any other dependent write on the resource depends on the earlier
+        # outcome. A same-operation call does only if the first attempt timed
+        # out, a repair was offered, or it repeats the exact arguments.
+        # Ordinary reads are never contract dependents.
         return (effect.tool != call.name or effect.ambiguous or effect.repair_offered
                 or self.original_arguments.get(effect.id) == call.arguments)
 
@@ -229,15 +239,17 @@ class RetailOversight(Oversight):
             retry = effect.tool == call.name
             previous_args = self.original_arguments.get(effect.id)
             exact_retry = retry and previous_args is not None and previous_args == call.arguments
-            # An exact retry needs current evidence: it is allowed only when an
-            # ordinary read proves the first attempt left no durable effect.
+            # A same-operation call after a timeout, or an exact repeat, gets a
+            # fresh read so the decision below rests on current state.
             decision = self.controller.check(effect, "dependent_action",
                                              fresh=retry and (effect.ambiguous or exact_retry))
             signature = (effect.tool, effect.resource, json.dumps(call.arguments, sort_keys=True))
-            # Timeouts (ambiguous) and reported successes that did not land
-            # (MISMATCH) share one rule: if an ordinary read shows the store
-            # still holds the pre-write record, the identical authorized
-            # request has never been applied, so retrying it once is the repair.
+            # Retry after non-commit. Timeouts (ambiguous) and reported
+            # successes that did not land (MISMATCH) share one rule: if the
+            # fresh read shows none of the write's effect (demonstrable_noncommit),
+            # the identical request has never been applied, so one exact retry
+            # is the repair. It still has to pass the preflight classifier, and
+            # each exact call is allowed this way only once.
             proven_noncommit = (exact_retry and signature not in self.attempted_retries
                                 and (effect.ambiguous or decision.status == "MISMATCH")
                                 and demonstrable_noncommit(effect.tool, effect.evidence,
@@ -268,6 +280,9 @@ class RetailOversight(Oversight):
             elif decision.status == "MISMATCH":
                 reason = f"Resolve the earlier write before this action. {decision.reason}"
             else:
+                # Other outcomes do not hold the call: a MATCH that is not an
+                # exact repeat, or an UNKNOWN outside a same-operation retry
+                # after a timeout.
                 continue
             self.intervention("hold", len(dialogue), write_id=effect.id,
                               proposed_call_id=call.id, message=reason)
@@ -434,6 +449,8 @@ class RetailOversight(Oversight):
                 self.draft_claim_details = details
             return answer
 
+        # Candidates include writes the store rejected, so a claim about one
+        # is still recorded. Only claimed writes that are pending get a verdict.
         selected = set(detect_claim(text, candidates, identify))
         verdicts = []
         for effect in self.controller.pending.values():

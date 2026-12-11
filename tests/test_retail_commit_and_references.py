@@ -1,4 +1,4 @@
-"""Tests for the controller changes discovered through the completed v2 traces."""
+"""Tests for the controller changes found through the early fault matrix traces."""
 
 import pytest
 

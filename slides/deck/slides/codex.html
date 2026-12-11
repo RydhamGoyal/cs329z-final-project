@@ -1,0 +1,32 @@
+<section id="codex">
+<p class="eyebrow">Coding evaluation</p>
+<h2>Codex Results</h2>
+<p class="intro">Codex has no outcome check and nothing in it notices the revert, so it is the cleaner test. The fault here covered any tool, since Codex usually edits through shell commands.</p>
+<div class="cols" style="grid-template-columns:760px 1fr; gap:56px; margin-top:28px">
+<div class="col" style="gap:16px">
+<p class="label">Tasks passed out of 40 · Codex CLI 0.155.1</p>
+<div class="gb" style="gap:18px">
+<div class="gb-group"><p class="gb-label">Luna, shipped</p><div class="gb-bars"><div class="bar-track"><div class="bar grey" style="width:429px; height:30px"></div><p class="bar-val">39</p></div><div class="bar-track"><div class="bar trust" style="width:418px; height:30px"></div><p class="bar-val">38</p></div></div></div>
+<div class="gb-group"><p class="gb-label">Luna, my hooks</p><div class="gb-bars"><div class="bar-track"><div class="bar grey" style="width:429px; height:30px"></div><p class="bar-val">39</p></div><div class="bar-track"><div class="bar trust" style="width:429px; height:30px"></div><p class="bar-val">39</p></div></div></div>
+<div class="gb-group"><p class="gb-label">Sol, shipped</p><div class="gb-bars"><div class="bar-track"><div class="bar grey" style="width:418px; height:30px"></div><p class="bar-val">38</p></div><div class="bar-track"><div class="bar trust" style="width:418px; height:30px"></div><p class="bar-val">38</p></div></div></div>
+<div class="gb-group"><p class="gb-label">Sol, my hooks</p><div class="gb-bars"><div class="bar-track"><div class="bar grey" style="width:429px; height:30px"></div><p class="bar-val">39</p></div><div class="bar-track"><div class="bar trust" style="width:429px; height:30px"></div><p class="bar-val">39</p></div></div></div>
+</div>
+<div class="legend" style="padding-left:250px">
+<div class="key"><div class="swatch grey"></div><p class="small">No fault</p></div>
+<div class="key"><div class="swatch trust"></div><p class="small">With the fault</p></div>
+</div>
+<p class="body-text" style="font-size:24px">Shipped Codex lost at most one task. After the faulted edit, Luna’s next command was git diff or git status in 8 of 20 runs, and Sol ran the tests in 17 of 26.</p>
+</div>
+<div class="col" style="gap:8px">
+<p class="label">Shipped run, Luna, ansible task be2c37</p>
+<div class="trace">
+<div class="step"><p class="who">Patch</p><p class="code">Success. Updated the following files: M lib/ansible/cli/doc.py</p></div>
+<div class="step fault"><p class="who">Fault</p><p class="what">My hook restores doc.py. Nothing tells the agent.</p></div>
+<div class="step good"><p class="who">Agent</p><p class="what">Runs the tests, which fail, then <span style="font-family:'JetBrains Mono', monospace">git status</span>, which lists only the test file as changed.</p></div>
+<div class="step good"><p class="who">Agent</p><p class="what">“The tests exposed that the source edit didn’t persist. I’m reapplying it, then I’ll rerun the tests.”</p></div>
+</div>
+<p class="body-text" style="font-size:24px; margin-top:14px">With my hooks, the agent was told “These files changed on disk after your last tool call…” in all 39 faulted runs, and then took the same path as without the notice.</p>
+</div>
+</div>
+<aside>Codex was the cleaner test, since nothing in Codex notices that the file changed, and it still lost at most one task. In the trace, the agent runs the tests, checks git status, sees its change is missing, and applies it again, so in coding, agents check the real state themselves through git and tests.</aside>
+</section>

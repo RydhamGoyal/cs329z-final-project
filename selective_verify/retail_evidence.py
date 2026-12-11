@@ -34,7 +34,10 @@ STATUS_BEFORE = {
 
 
 def demonstrable_noncommit(tool, observed, previous, arguments):
-    """Prove absence of a durable write effect using the retail tool contract."""
+    """Prove absence of a durable write effect using the retail tool contract.
+
+    RetailOversight.before_tool uses this for the retry-after-non-commit rule.
+    """
     if not isinstance(observed, dict):
         return False
     if tool in STATUS_BEFORE:

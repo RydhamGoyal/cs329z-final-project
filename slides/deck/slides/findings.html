@@ -1,0 +1,13 @@
+<section id="findings">
+<p class="eyebrow">Conclusion</p>
+<h2>Key Findings</h2>
+<table style="font-size:28px; margin-top:40px">
+<tr><th style="width:24%"> </th><th style="width:38%">Retail and ToolSandbox tool APIs</th><th style="width:38%">Coding with Claude Code and Codex</th></tr>
+<tr><td>Does anything re-observe the state?</td><td>No. The agent accepts the tool’s success response.</td><td>Yes. Codex’s models run git status, git diff or tests; Claude Code reports file changes made by its hooks.</td></tr>
+<tr><td>Effect of the harness check</td><td>Bad outcomes fell from 40–44 to 7–9 of 62 runs.</td><td>No measurable change in pass rate.</td></tr>
+<tr><td>Effect of timing</td><td>Checking before the dependent call: 0 of 224 bad prerequisites executed, against 191 of 224 at turn end.</td><td>Tests at Stop matched tests after every edit, with about one sixth of the test runs.</td></tr>
+</table>
+<div class="spacer"></div>
+<div class="panel blue"><p class="body-text" style="font-size:30px">These results suggest that a harness-level outcome check is most useful where nothing else in the workflow re-observes the state. Where it is added, it should run before the next step that depends on the write, and expensive checks such as tests should be reserved for the points where they can change what happens next.</p></div>
+<aside>Putting this together, a check by the harness is most useful when nothing else in the workflow looks at the real state.</aside>
+</section>

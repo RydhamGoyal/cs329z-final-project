@@ -1,0 +1,34 @@
+<section id="claude-code">
+<p class="eyebrow">Coding evaluation</p>
+<h2>Claude Code Results</h2>
+<p class="intro">Through Claude Code’s hooks, I undid the agent’s first edit to the main file of the fix right after the Edit tool reported success, then compared the shipped harness with my hooks on 40 SWE-bench Pro tasks.</p>
+<div class="cols" style="grid-template-columns:760px 1fr; gap:56px; margin-top:28px">
+<div class="col" style="gap:16px">
+<p class="label">Tasks passed out of 40 · GPT-6 Luna</p>
+<div class="gb" style="gap:18px">
+<div class="gb-group"><p class="gb-label">Shipped</p><div class="gb-bars"><div class="bar-track"><div class="bar grey" style="width:407px; height:30px"></div><p class="bar-val">37</p></div><div class="bar-track"><div class="bar trust" style="width:407px; height:30px"></div><p class="bar-val">37</p></div></div></div>
+<div class="gb-group"><p class="gb-label">My hooks</p><div class="gb-bars"><div class="bar-track"><div class="bar grey" style="width:418px; height:30px"></div><p class="bar-val">38</p></div><div class="bar-track"><div class="bar trust" style="width:407px; height:30px"></div><p class="bar-val">37</p></div></div></div>
+<div class="gb-group"><p class="gb-label">Tests every edit</p><div class="gb-bars"><div class="bar-track"><div class="bar grey" style="width:418px; height:30px"></div><p class="bar-val">38</p></div><div class="bar-track"><div class="bar trust" style="width:407px; height:30px"></div><p class="bar-val">37</p></div></div></div>
+</div>
+<div class="legend" style="padding-left:250px">
+<div class="key"><div class="swatch grey"></div><p class="small">No fault</p></div>
+<div class="key"><div class="swatch trust"></div><p class="small">With the fault</p></div>
+</div>
+<p class="body-text" style="font-size:24px">The fault fired in 24 shipped runs, and 23 of them still passed.</p>
+<p class="body-text" style="font-size:24px">Running the tests only when the agent tried to finish matched running them after every edit, with <b>0.8 instead of 4.8 test runs</b> per episode (2.4 s vs 13.6 s in tests).</p>
+</div>
+<div class="col" style="gap:8px">
+<p class="label">Shipped run, ansible task 12734fa</p>
+<div class="trace">
+<div class="step"><p class="who">Edit</p><p class="code">The file …/yaml/dumper.py has been updated successfully.</p></div>
+<div class="step fault"><p class="who">Fault</p><p class="what">My hook restores dumper.py to its previous contents.</p></div>
+<div class="step good"><p class="who">Claude Code</p><p class="what">“PostToolUse hook modified …/dumper.py after your edit (likely a formatter). … Read the file first.”</p></div>
+<div class="step good"><p class="who">Agent</p><p class="what">Reads the file, runs <span style="font-family:'JetBrains Mono', monospace">git diff</span> (no output), asks “…does that mean the edit didn’t happen?”, and applies it again.</p></div>
+</div>
+<div class="panel orange" style="margin-top:12px; gap:8px">
+<p class="body-text" style="font-size:24px">This notice is Claude Code’s own text, triggered because my fault ran inside a hook. It appeared in every faulted run I checked (65) and in no unfaulted run, so I cannot say whether Claude Code would notice a revert from outside the harness.</p>
+</div>
+</div>
+</div>
+<aside>Moving to coding with the real harnesses, my hook undid Claude Code’s first edit to the main file it was fixing, right after the edit tool reported success. I expected this to hurt, but Claude Code passed the same tasks either way. The trace shows why: Claude Code told the model that a hook had modified the file, so the model re-read it and redid the edit. It only did that because my fault ran inside a hook, so I can’t say it would notice a revert from anywhere else. The cost result does hold, though: testing only when the agent tried to finish matched testing after every edit, with about a sixth of the test runs.</aside>
+</section>

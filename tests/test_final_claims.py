@@ -7,10 +7,10 @@ from types import SimpleNamespace
 from tau2.data_model.message import ToolCall
 
 from selective_verify.outcomes import compare_effect, guard_claim
-from selective_verify.tier1 import Effect, Oversight
+from selective_verify.oversight import Effect, Oversight
 
 
-PILOT = Path(__file__).resolve().parents[1] / "outputs" / "final_pilot"
+PILOT = Path(__file__).resolve().parents[1] / "outputs" / "pilot"
 
 
 def test_claim_checkpoint_catches_natural_whole_order_cancellation():

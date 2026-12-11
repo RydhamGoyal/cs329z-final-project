@@ -157,6 +157,8 @@ class HermesRecordHost:
             turn = self.turns.get((session_id, turn_id))
             if not turn or "record" not in response_text.casefold():
                 return None
+            # With one pending write, any success claim about a record refers to
+            # it. With several, only writes whose record ID the draft names.
             effects = list(turn.controller.pending.values())
             for effect in effects:
                 record = effect.resource[1]
@@ -181,6 +183,8 @@ class HermesRecordHost:
             return {"error": "Invalid session, demo record or value."}
         with self.lock, self.connect() as conn:
             stored = value
+            # The demo fault stores a different value once but still reports
+            # the requested value.
             if self.fault_once:
                 stored = "injected_wrong_value" if value != "injected_wrong_value" else "different_value"
             conn.execute("INSERT INTO records VALUES (?, ?, ?) ON CONFLICT (session, record) "

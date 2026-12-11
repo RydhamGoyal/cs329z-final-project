@@ -1,4 +1,9 @@
-"""Run one native ToolSandbox scenario with recorded OpenRouter model calls."""
+"""Run one native ToolSandbox scenario with recorded OpenRouter model calls.
+
+Also defines the recorder and OpenRouter-backed roles that the other ToolSandbox scripts reuse.
+    python -m scripts.toolsandbox_pilot <scenario> --out <new dir> [--timing-arm dependency --fault]
+With --timing-arm, the scenario must be one of the two in scripts.toolsandbox_timing.SETTINGS.
+"""
 
 import argparse
 import hashlib
@@ -45,6 +50,7 @@ class RecordedOpenRouter:
         canonical = json.dumps({"version": 1, "role": role, "request": request},
                                sort_keys=True, separators=(",", ":"))
         request_id = hashlib.sha256(canonical.encode()).hexdigest()
+        # Identical requests are numbered so each recorded response stays distinct.
         occurrence = self.counts.get(request_id, 0)
         self.counts[request_id] = occurrence + 1
         start = time.perf_counter()

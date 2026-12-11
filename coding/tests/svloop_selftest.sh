@@ -1,5 +1,6 @@
 #!/bin/bash
 # Self-test for svloop.py inside a throwaway repo. Prints PASS/FAIL lines.
+# It deletes and recreates /app, so run it only in a sandbox: coding/tests/run_selftest_on_modal.py.
 set -u
 S=/opt/svloop/svloop.py
 R=/app

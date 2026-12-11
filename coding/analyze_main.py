@@ -1,9 +1,10 @@
-"""Analyze the preregistered coding run (planning/CODING_PREREGISTRATION.md).
+"""Analyze the preregistered coding run (docs/predictions/coding.md).
 
     python coding/analyze_main.py --jobs <jobs dir> --out <output dir>
 
-Reads every Harbor trial under <jobs>/main-*/, writes trials.csv, arms.csv, paired.csv and
-summary.json, and prints the paired comparisons named in the predictions.
+Reads every Harbor trial under <jobs>/<block>-*/ (--block main or hard), writes trials.csv,
+arms.csv, paired.csv, summary.json and invalid_trials.csv, and prints the paired comparisons
+named in the predictions.
 """
 import argparse
 import csv
@@ -40,6 +41,7 @@ def trial_row(job_meta, trial_dir):
         events = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
     patch = trial_dir / "agent" / "model.patch"
     patch_text = patch.read_text(errors="replace") if patch.exists() else ""
+    # sv_agents logs the installed svloop config, fault target included, to trial.log.
     target = None
     for line in (trial_dir / "trial.log").read_text(errors="replace").splitlines() if (trial_dir / "trial.log").exists() else []:
         found = re.search(r"'target': '([^']+)'", line)

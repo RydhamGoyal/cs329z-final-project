@@ -37,6 +37,8 @@ class Budget:
 
     def reserve(self, trial, model, quote):
         with self.connect() as connection:
+            # The write lock serializes concurrent workers. Unsettled requests
+            # count at their reserved quote until settle() records the charge.
             connection.execute("BEGIN IMMEDIATE")
             charged = connection.execute("SELECT COALESCE(SUM(COALESCE(actual, reserved)), 0) FROM requests").fetchone()[0]
             if charged + quote > self.limit:
@@ -85,7 +87,7 @@ class Budget:
 def install_tau_transport():
     from tau2.utils import llm_utils
 
-    if getattr(llm_utils.completion, "_stress_guarded", False):
+    if getattr(llm_utils.completion, "_budget_guarded", False):
         return
     completion = llm_utils.completion
 
@@ -102,5 +104,5 @@ def install_tau_transport():
 
         return budget.call(trial, kwargs, send)
 
-    guarded._stress_guarded = True
+    guarded._budget_guarded = True
     llm_utils.completion = guarded

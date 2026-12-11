@@ -1,8 +1,9 @@
 """Locked SWE-bench Pro agents with the outcome-verification loop attached through native hooks.
 
-The arm comes from the host environment variable SVLOOP_ARM, a comma list drawn from
-{fault, readback, stop_tests}. An empty arm installs nothing, so the agent is exactly the
-locked agent the benchmark ships.
+Harbor loads them as -a sv_agents:SVClaudeCode or sv_agents:SVCodex, with this folder and the
+benchmark's v2/tooling on PYTHONPATH (see coding/launch_main.sh). The arm comes from the host
+environment variable SVLOOP_ARM, a comma list drawn from the flags below. An empty arm installs
+nothing, so the agent is exactly the locked agent the benchmark ships.
 
     fault       F1: the first edit-tool write to the task's target file is undone right after
                 the tool reports success (target = first non-test file the reference patch
@@ -10,8 +11,9 @@ locked agent the benchmark ships.
     readback    after every edit tool, the harness re-reads the file and tells the agent when
                 the change it was told about is not there
     fault_any   with fault: any tool call that changes the target (shell edits included) triggers it
-    statecheck  Claude Code's file-change notice ported through hooks: record each changed file when a
-                tool call finishes; tell the agent if it no longer matches before it acts again
+    statecheck  a file-change notice modeled on the one Claude Code shows when a hook edits a file:
+                record each changed file when a tool call finishes, and tell the agent if it no
+                longer matches before it acts again
     edit_tests  ablation: the same tests after every edit tool instead of at the stop
     stop_tests  when the agent tries to finish with edits not yet covered by a passing run, the
                 harness runs the repository's existing tests named after the edited modules
@@ -142,9 +144,9 @@ class SVCodex(SVLoopMixin, LockedCodex):
 
         base = super().config_source
         config = deepcopy(base) if isinstance(base, dict) else ({} if base is None else toml.loads(base.read_text()))
-        # Only the apply_patch tool (matcher aliases Write/Edit). Hooking shell calls changes how Codex
-        # routes apply_patch, which would alter the agent's environment between arms.
-        # Shell-level fault or state check: every tool call. Otherwise only apply_patch.
+        # By default only apply_patch is hooked (its matcher aliases are Write and Edit): hooking shell
+        # calls changes how Codex routes apply_patch, which would alter the agent's environment between
+        # arms. The shell-level fault and the state check must see every tool call, so they hook all tools.
         hooks = self._sv_hooks(".*" if arm()["fault_any"] or arm()["statecheck"] else "apply_patch|Write|Edit")
         if hooks:
             config.setdefault("hooks", {}).update(hooks)

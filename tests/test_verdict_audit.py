@@ -1,4 +1,5 @@
-from scripts.audit_verdicts import audit
+"""Tests for the offline verdict audit in scripts.policy_comparison.audit_verdicts."""
+from scripts.policy_comparison.audit_verdicts import audit
 
 def test_audit_uses_intent_available_before_tool_result():
     trace={'messages':[{'role':'user','content':'Ship to 445 Maple Drive.'},

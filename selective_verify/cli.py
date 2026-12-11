@@ -1,4 +1,8 @@
-"""Installed commands for standalone recorded replay and host integration."""
+"""Installed commands for standalone recorded replay and host integration.
+
+    selective-verify self-test [--trace PATH ...] [--json]
+    selective-verify install-hermes --hermes-home PATH
+"""
 
 import argparse
 import gzip
@@ -16,7 +20,7 @@ def packaged_cases():
 def replay_trace(trace):
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     try:
-        from .run_tier1 import run
+        from .run_trial import run
 
         return run(trace["task_id"], trace["arm"], trace["seed"],
                    fault=trace["fault_assigned"], replay=trace, advanced=trace.get("advanced", False),

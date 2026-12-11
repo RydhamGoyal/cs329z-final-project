@@ -1,4 +1,9 @@
-"""Explicit, single-use tool fault for a separate controlled recovery experiment."""
+"""Single-use tool faults injected at the τ² retail environment boundary.
+
+WrongAddressOnce is the original shipping-address fault. RetailFault injects the
+F1, F2 and F3 families on one assigned write tool. Both wrap the environment and
+change only the first eligible call.
+"""
 import json
 
 
@@ -48,7 +53,17 @@ class WrongAddressOnce:
 
 
 class RetailFault:
-    """A one-shot, eligible successful write fault at the simulator boundary."""
+    """A one-shot, eligible successful write fault at the simulator boundary.
+
+    The real tool runs first. The fault fires only if the call targets the
+    assigned tool, succeeds, and changes the stored record. Then:
+
+    - F1 (silent wrong write) returns the tool's unchanged success response.
+      An address write keeps its commit but the stored street is replaced;
+      any other write is rolled back, so the reported effect never happened.
+    - F2 keeps the commit but replaces the response with a timeout.
+    - F3 (timeout without commit) rolls the write back and returns a timeout.
+    """
 
     def __init__(self, environment, family, target):
         if family not in {"F1", "F2", "F3"}:
@@ -96,5 +111,6 @@ class RetailFault:
                       "counterfactual": intended, "injected": records[identifier].model_dump(mode="json")}
         if self.family == "F1":
             return response
+        # F2 and F3 report an ambiguous timeout. Only a read can tell them apart.
         return response.model_copy(update={"content": "Connection timed out. Write outcome unknown.",
                                            "error": True, "execution_status": "executed"})

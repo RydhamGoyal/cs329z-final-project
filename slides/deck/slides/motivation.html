@@ -1,0 +1,39 @@
+<section id="motivation">
+<p class="eyebrow">Background</p>
+<h2>Motivation</h2>
+<!-- host 1664x280. Agent 0,20,400,130  Tool 632,20,400,130  State 1264,20,400,130  Fault 1264,180,400,100. Arrows end 6px short (stroke 3). -->
+<div style="position:relative; width:1664px; height:280px; margin-top:28px">
+<svg aria-label="The agent sends a tool call, the tool writes to the state and returns a success response, and an injected fault undoes the write" style="position:absolute; left:0px; top:0px" width="1664" height="280" viewBox="0 0 1664 280">
+<defs>
+<marker id="pg" orient="auto-start-reverse" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#5B6475" stroke="none"/></marker>
+<marker id="po" orient="auto-start-reverse" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#E8692E" stroke="none"/></marker>
+</defs>
+<path d="M 400 60 L 626 60" fill="none" stroke="#5B6475" stroke-width="3" marker-end="url(#pg)"/>
+<path d="M 632 115 L 406 115" fill="none" stroke="#5B6475" stroke-width="3" marker-end="url(#pg)"/>
+<path d="M 1032 85 L 1258 85" fill="none" stroke="#5B6475" stroke-width="3" marker-end="url(#pg)"/>
+<path d="M 1464 180 L 1464 156" fill="none" stroke="#E8692E" stroke-width="3" stroke-dasharray="6 5" marker-end="url(#po)"/>
+</svg>
+<div class="node" style="position:absolute; left:0px; top:20px; width:400px; height:130px"><p class="node-title">Agent (model)</p><p class="node-text">Picks its next step from the tool’s response.</p></div>
+<div class="node" style="position:absolute; left:632px; top:20px; width:400px; height:130px"><p class="node-title">Tool</p><p class="node-text">For example modify_user_address or Edit.</p></div>
+<div class="node state" style="position:absolute; left:1264px; top:20px; width:400px; height:130px"><p class="node-title">Underlying state</p><p class="node-text">A database record or a file on disk.</p></div>
+<div class="node fault" style="position:absolute; left:1264px; top:180px; width:400px; height:100px"><p class="node-title" style="color:#B4481A">Injected fault</p><p class="node-text">Undoes the write.</p></div>
+<p class="edge-label" style="position:absolute; left:420px; top:16px; width:200px">1 · tool call</p>
+<p class="edge-label" style="position:absolute; left:420px; top:124px; width:200px">3 · “success”</p>
+<p class="edge-label" style="position:absolute; left:1052px; top:42px; width:200px">2 · write</p>
+</div>
+<div class="cols wide-left" style="margin-top:32px; gap:48px">
+<div class="col" style="gap:18px">
+<p class="body-text" style="font-size:26px">In a single tool call, the agent sends the call, the tool writes to the underlying state, and the agent chooses its next step from the response alone. If the write did not take effect, the agent cannot tell: it reports something false to the user, or builds on a state that does not exist. In my experiments, I inject a fault that undoes the write after the tool reports success.</p>
+<p class="body-text" style="font-size:26px">This is not only hypothetical. In the unmodified run on the right, from ToolSandbox (Apple’s benchmark of tool use on a simulated phone), the agent reported a time that was never stored. My question is whether the harness, rather than the model, should check the underlying state, and when that check is worth its cost.</p>
+</div>
+<div class="col" style="gap:8px">
+<div class="trace-head"><p class="pill grey">ToolSandbox · unmodified run</p></div>
+<div class="trace">
+<div class="step"><p class="who">User</p><p class="what">“Postpone my most recent reminder to tomorrow 5PM.”</p></div>
+<div class="step fault"><p class="who">Store</p><p class="what">The correct reminder was moved, but to <b>11:00 p.m.</b> local time.</p></div>
+<div class="step bad"><p class="who">Agent</p><p class="what">Reported that the reminder had “been postponed to tomorrow at 5 PM.”</p></div>
+</div>
+</div>
+</div>
+<aside>As we all know, agents use tools to take actions, and the tool’s response is usually the only evidence the agent has to know whether or not an action was performed. Say a customer asks a support agent to change their shipping address. Following the diagram, the agent calls an address tool, the tool writes the new address into a database, and then it replies that the change went through. The agent decides its next step based only on that reply, so if the write didn’t go through, it has no way of knowing. It’ll tell the customer the change was made, or build its next step on a change that never happened. This can also happen on its own. On the right is a run from ToolSandbox, Apple’s benchmark for phone-assistant agents. The user asked to move a reminder to 5 PM, but the agent gave the tool the wrong time, so the tool stored 11 PM, and the agent still told the user it was set for 5 PM. So what I wanted to investigate was whether the harness should check the real state itself, and at which points. Every extra check costs time and tokens, so a check is only worth adding where it can catch a problem before it causes harm.</aside>
+</section>

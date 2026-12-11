@@ -1,0 +1,48 @@
+<section id="architecture">
+<p class="eyebrow" style="position:absolute; left:128px; top:112px; width:1664px">Method</p>
+<h2 style="position:absolute; left:128px; top:150px; width:1664px">System Architecture</h2>
+<!-- lanes (h130): L1 250 L2 388 L3 526 L4 664. cols 360 600 840 1080 1320 1560 (w200). boxes h110, top = lane+10.
+A1 360,260  T2 360,536  S3 360,674  T4 600,536  H5 840,398  A6 1080,260  H7 1320,398  S7 1320,674  H8 1560,398  A9 1560,260
+svg origin (128,240): subtract 128 from x and 240 from y. Paths end 6px short of the target edge (stroke 3). -->
+<div class="lane a" style="top:250px; height:130px"></div>
+<div class="lane b" style="top:388px; height:130px"></div>
+<div class="lane a" style="top:526px; height:130px"></div>
+<div class="lane b" style="top:664px; height:130px"></div>
+<svg aria-label="Arrows connecting the nine steps in order" style="position:absolute; left:128px; top:240px" width="1664" height="560" viewBox="0 0 1664 560">
+<defs>
+<marker id="mg" orient="auto-start-reverse" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#5B6475" stroke="none"/></marker>
+<marker id="mo" orient="auto-start-reverse" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#E8692E" stroke="none"/></marker>
+<marker id="mb" orient="auto-start-reverse" markerWidth="5" markerHeight="5" refX="2" refY="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#2F6FD6" stroke="none"/></marker>
+</defs>
+<path d="M 332 130 L 332 290" fill="none" stroke="#5B6475" stroke-width="3" stroke-linejoin="round" marker-end="url(#mg)"/>
+<path d="M 332 406 L 332 428" fill="none" stroke="#E8692E" stroke-width="3" stroke-linejoin="round" marker-end="url(#mo)"/>
+<path d="M 432 351 L 466 351" fill="none" stroke="#5B6475" stroke-width="3" stroke-linejoin="round" marker-end="url(#mg)"/>
+<path d="M 672 351 L 812 351 L 812 274" fill="none" stroke="#5B6475" stroke-width="3" stroke-linejoin="round" marker-end="url(#mg)"/>
+<path d="M 912 213 L 1052 213 L 1052 136" fill="none" stroke="#5B6475" stroke-width="3" stroke-linejoin="round" marker-end="url(#mg)"/>
+<path d="M 1152 75 L 1292 75 L 1292 152" fill="none" stroke="#2F6FD6" stroke-width="3" stroke-linejoin="round" marker-end="url(#mb)"/>
+<path d="M 1292 274 L 1292 428" fill="none" stroke="#2F6FD6" stroke-width="3" stroke-linejoin="round" marker-start="url(#mb)" marker-end="url(#mb)"/>
+<path d="M 1392 213 L 1426 213" fill="none" stroke="#2F6FD6" stroke-width="3" stroke-linejoin="round" marker-end="url(#mb)"/>
+<path d="M 1532 158 L 1532 136" fill="none" stroke="#2F6FD6" stroke-width="3" stroke-linejoin="round" marker-end="url(#mb)"/>
+</svg>
+<p class="lane-name" style="top:298px">Agent (model)</p>
+<p class="lane-name" style="top:421px">Harness and my hooks</p>
+<p class="lane-name" style="top:574px">Tool</p>
+<p class="lane-name" style="top:696px">Underlying state</p>
+<p class="lbox" style="left:360px; top:260px">1 · Calls a write tool</p>
+<p class="lbox" style="left:360px; top:536px">2 · Executes the write</p>
+<p class="lbox fault" style="left:360px; top:674px">3 · Fault undoes the change</p>
+<p class="lbox" style="left:600px; top:536px">4 · Returns normal “success”</p>
+<p class="lbox ours" style="left:840px; top:398px">5 · Records the expected change</p>
+<p class="lbox" style="left:1080px; top:260px">6 · Next call or “done” reply</p>
+<p class="lbox ours" style="left:1320px; top:398px">7 · Hook reads state, compares</p>
+<p class="lbox state" style="left:1320px; top:674px">Store record or file</p>
+<p class="lbox ours" style="left:1560px; top:398px">8 · Mismatch: hold, steer, disclose</p>
+<p class="lbox" style="left:1560px; top:260px">9 · Repairs or tells user</p>
+<p class="edge-label blue" style="position:absolute; left:1436px; top:572px; width:120px">read</p>
+<p class="small" style="position:absolute; left:128px; top:806px; width:1664px">Grey: original harness and benchmark. Blue: my hooks. Orange: the fault I inject for evaluation.</p>
+<div style="position:absolute; left:128px; top:846px; width:1664px; display:grid; grid-template-columns:1fr 1fr; gap:48px">
+<p class="body-text" style="font-size:24px">The harness itself reads the real state and compares it with the intended change. Cheap reads run before each dependent step; tests run once, when the agent tries to finish.</p>
+<p class="body-text" style="font-size:24px">The baselines check before the call (auto mode), at turn end (Hermes) or not at all (Codex). My system checks at the first point where a wrong state could cause harm.</p>
+</div>
+<aside>Here’s the system I built, following one write from left to right. The agent calls a write tool, and in my experiments, I then deliberately undo the change, to simulate a tool that failed without saying so, while the tool still returns its normal success message. A first hook records what the write was supposed to change. When the agent tries to make a call that depends on that write, or tries to tell the user it’s done, a second hook runs first. It reads the real record or file and compares it with what should be there, and on a mismatch, it holds the call, asks the agent to fix it, or replaces the false message with an honest one.</aside>
+</section>

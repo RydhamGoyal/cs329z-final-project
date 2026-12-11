@@ -1,0 +1,12 @@
+<section id="setup">
+<p class="eyebrow">Evaluation</p>
+<h2>Experimental Setup</h2>
+<p class="intro" style="color:#1B2433">I chose three benchmarks so that each one answers a different part of the question.</p>
+<table style="font-size:24px; margin-top:28px">
+<tr><th style="width:14%">Benchmark</th><th style="width:14%">Question</th><th style="width:34%">What it is, and why I chose it</th><th style="width:28%">What I did</th><th style="width:10%">Size</th></tr>
+<tr><td>τ²-bench retail (Sierra)</td><td>Does checking the state help?</td><td>A customer-service benchmark whose grader compares the final database with the expected one. Customer-service agents are spreading quickly in enterprises, and the database grader shows for certain whether each write happened.</td><td>After a write, the tool still reported success while I undid or corrupted the change, or it reported a timeout. GPT-4.1 mini.</td><td>62 runs per condition</td></tr>
+<tr><td>ToolSandbox (Apple)</td><td>When should the check run?</td><td>Tool use on a simulated phone. Many tasks have a later call that depends on an earlier one, such as messaging after enabling cellular, which retail rarely has.</td><td>The setting tool acknowledged a change it did not apply. I ran the same check before the dependent call or at the end of the turn.</td><td>224 runs per condition</td></tr>
+<tr><td>SWE-bench Pro (Scale AI)</td><td>Does it help inside real harnesses?</td><td>Real bug fixes in open-source Python repositories, graded by hidden tests. I can run the unmodified Claude Code and Codex, and coding has an expensive check, running tests, beside cheap ones.</td><td>Through each harness’s hooks, I undid the agent’s first edit to the main file of the fix right after the tool reported success. GPT-6 Luna and GPT-6.2 Sol.</td><td>40 tasks per condition</td></tr>
+</table>
+<aside>To test this, I used three public benchmarks, each for a different purpose. The first is Sierra’s τ²-bench retail. Customer-service agents are spreading quickly in companies, so it felt like a practical case, and the benchmark checks the final database, so I can see which changes were saved. I also used Apple’s ToolSandbox, because many of its tasks have a tool call that depends on an earlier one, like turning on cellular before sending a text. Finally, I used Scale AI’s SWE-bench Pro, which is made of real bug fixes, so I could run the real Claude Code and Codex.</aside>
+</section>

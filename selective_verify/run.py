@@ -1,3 +1,9 @@
+"""Midway policy-comparison runner: one τ² retail task under a verification policy.
+
+Policies are none, exhaustive, risk, random and final-only (see core.py).
+The policy_comparison scripts import run(); directly:
+    python -m selective_verify.run --task-id 0 --policy risk --out outputs/trace.json
+"""
 import argparse
 import time
 from pathlib import Path
@@ -86,11 +92,17 @@ def run(task_id, policy, model, seed, out, threshold=.55, random_rate=.5,
     return data
 
 if __name__ == '__main__':
-    p=argparse.ArgumentParser()
-    p.add_argument('--task-id', required=True); p.add_argument('--policy', choices=['none','exhaustive','risk','random','final-only'], default='none')
-    p.add_argument('--model', default='openai/gpt-4.1-mini'); p.add_argument('--seed', type=int, default=42); p.add_argument('--threshold', type=float, default=.55); p.add_argument('--random-rate', type=float, default=.5); p.add_argument('--out', default='outputs/trace.json')
+    p = argparse.ArgumentParser()
+    p.add_argument('--task-id', required=True)
+    p.add_argument('--policy', choices=['none', 'exhaustive', 'risk', 'random', 'final-only'], default='none')
+    p.add_argument('--model', default='openai/gpt-4.1-mini')
+    p.add_argument('--seed', type=int, default=42)
+    p.add_argument('--threshold', type=float, default=.55)
+    p.add_argument('--random-rate', type=float, default=.5)
+    p.add_argument('--out', default='outputs/trace.json')
     p.add_argument('--risk-weights', nargs=4, type=float, default=(.35, .25, .2, .2),
-                   metavar=('IMPACT','DOWNSTREAM','IRREVERSIBILITY','UNCERTAINTY'))
-    a=p.parse_args(); d=run(a.task_id,a.policy,a.model,a.seed,a.out,a.threshold,a.random_rate,
-                            risk_weights=tuple(a.risk_weights))
-    print({'reward':d['reward'],'events':len(d['events']),'out':a.out})
+                   metavar=('IMPACT', 'DOWNSTREAM', 'IRREVERSIBILITY', 'UNCERTAINTY'))
+    a = p.parse_args()
+    d = run(a.task_id, a.policy, a.model, a.seed, a.out, a.threshold, a.random_rate,
+            risk_weights=tuple(a.risk_weights))
+    print({'reward': d['reward'], 'events': len(d['events']), 'out': a.out})

@@ -1,5 +1,8 @@
 """Which trials count. A trial is valid when it finished with a verifier reward and no exception,
-and the model API did not end it (Codex turn failure on HTTP 429 after its own retries)."""
+and the model API did not end it (Codex turn failure on HTTP 429 after its own retries).
+
+Imported by the analysis scripts and rerun_missing.py; infra_failure returns None for a valid trial.
+"""
 import json
 from pathlib import Path
 

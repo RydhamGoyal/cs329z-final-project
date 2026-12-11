@@ -1,4 +1,10 @@
-"""Replay a recorded ToolSandbox timing case through native tools without a model key."""
+"""Replay a recorded ToolSandbox timing case through native tools without a model key.
+
+Feeds the recorded model responses back in order and checks that tool calls, dialogue,
+final state, the native score and the timing counters all match the recording.
+    python -m scripts.replay_toolsandbox_timing outputs/native_matrix/timing/<case>
+The ToolSandbox checkout must be on PYTHONPATH.
+"""
 
 import argparse
 import json

@@ -1,4 +1,8 @@
-"""Serve the offline trace demo on localhost without exposing project secrets."""
+"""Serve the offline trace demo on localhost without exposing project secrets.
+
+Rebuilds demo/data first, then serves demo/ at http://127.0.0.1:8765:
+    python3 -m scripts.serve_demo [--port 8765]
+"""
 
 from __future__ import annotations
 

@@ -140,6 +140,8 @@ class TimingEnvironment(ExecutionEnvironment):
             if message.openai_function_name == writer and timing.supports(self.get_messages()):
                 timing.known_observation = None
                 timing.needs_check = True
+                # The fault flips the setting back after the agent's write succeeds,
+                # once per run, so the tool result still reports success.
                 if timing.fault_assigned and not timing.fault_triggered and ordinary_observation(getter) == expected:
                     ordinary_observation(setter, not expected)
                     timing.fault_triggered = True

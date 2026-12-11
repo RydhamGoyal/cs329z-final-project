@@ -1,6 +1,6 @@
 """How did Claude Code notice the silently undone edit? (F1 episodes where the fault fired.)
 
-    python coding/recovery_mechanism.py --jobs <jobs dir> [--prefix main-cc-luna]
+    python coding/recovery_mechanism.py --jobs <jobs dir> [--prefix main-cc-luna] [--out rows.csv] [--sbp <SWE-bench_Pro-os>]
 
 For each fired episode, find the first successful edit-tool call on the fault target (the one the
 fault undid) and classify the agent's first later interaction with that file:
@@ -8,8 +8,10 @@ fault undid) and classify the agent's first later interaction with that file:
     edit_error  a later edit of the target returned an error (e.g. old_string not found)
     edit_ok     a later edit of the target succeeded without an intervening read
     test_run    a Bash command running tests before any of the above
-    loop_msg    the loop's readback message (loop arms) arrived first: counted from svloop.jsonl
     nothing     the agent never touched the target again
+    no_successful_target_edit  no edit-tool call on the target succeeded
+Each row also records loop_flagged, whether the loop's readback reported a mismatch (from svloop.jsonl).
+With --sbp the same classification runs on the shipped clean episodes as a no-fault baseline.
 """
 import argparse
 import collections

@@ -4,7 +4,7 @@ import json
 
 from tau2.data_model.message import SystemMessage
 
-from .tier1 import parse_object
+from .oversight import parse_object
 
 
 MODEL = "openrouter/openai/gpt-5.4-mini"

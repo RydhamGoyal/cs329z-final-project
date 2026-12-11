@@ -5,7 +5,8 @@
 
 The first launch ran about 80 agents at once and most Codex trials ended on HTTP 429 from the
 model API. Reruns use lower concurrency. Job names get a -r<round> suffix; the analysis keeps the
-valid trial for each (cell, task).
+valid trial for each (cell, task). The Codex silent-edit-fault cells (docs/predictions/codex_fault.md)
+are not in launch_main.sh and start here, from --round 1; --only picks cells.
 """
 import argparse
 import json
@@ -27,7 +28,7 @@ CELLS = {
     "codex-luna-loop-clean": ("codex", "gpt-6-luna", "stop_tests"),
     "codex-sol-shipped-clean": ("codex", "gpt-6.2-sol", ""),
     "codex-sol-loop-clean": ("codex", "gpt-6.2-sol", "stop_tests"),
-    # Addendum 2 (planning/CODEX_F1_ADDENDUM.md)
+    # Addendum 2 (docs/predictions/codex_fault.md)
     "codex-luna-shipped-f1": ("codex", "gpt-6-luna", "fault,fault_any"),
     "codex-luna-loop-f1": ("codex", "gpt-6-luna", "fault,fault_any,statecheck,stop_tests"),
     "codex-sol-shipped-f1": ("codex", "gpt-6.2-sol", "fault,fault_any"),
@@ -59,7 +60,10 @@ def main():
     parser.add_argument("--block", default="main", choices=["main", "hard"])
     parser.add_argument("--only", help="comma list of cells to run (default: all of the block)")
     args = parser.parse_args()
-    args.jobs = args.jobs.resolve()  # harbor runs with cwd=<sbp>; a relative -o would land there
+    # harbor runs with cwd=<sbp>; relative paths would resolve there
+    args.jobs, args.sbp, args.env = args.jobs.resolve(), args.sbp.resolve(), os.path.abspath(args.env)
+    if os.sep in args.harbor:
+        args.harbor = os.path.abspath(args.harbor)
     tasks = json.loads((HERE / ("tasks_40.json" if args.block == "main" else "tasks_hard20.json")).read_text())
     cells = CELLS if args.block == "main" else {k: v for k, v in CELLS.items()
                                                  if k.startswith("cc-") and "every" not in k}

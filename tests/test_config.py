@@ -1,3 +1,4 @@
+"""Tests that load_project_env reads an explicitly given .env file."""
 from selective_verify.config import load_project_env
 
 def test_explicit_project_env_path(tmp_path,monkeypatch):

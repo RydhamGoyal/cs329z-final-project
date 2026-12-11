@@ -1,4 +1,10 @@
-"""Build task-disjoint, keyless GEPA fixtures from pinned retail tools."""
+"""Build task-disjoint, keyless GEPA fixtures from pinned retail tools.
+
+Each split gets one train task per retail write tool (synthetic cases for the payment change),
+with no task or customer shared across splits and none of the control-run tasks. Each task
+yields three intent cases and two preflight cases.
+    python -m scripts.build_gepa_retail_cases --tau2 ../tau2-bench --out outputs/gepa_cases
+"""
 
 import argparse
 from collections import defaultdict
@@ -10,7 +16,7 @@ from tau2.runner import build_environment, get_tasks
 
 from selective_verify.faults import RetailFault
 from selective_verify.retail_controller import CONTRACTS
-from selective_verify.tier1 import parse_object
+from selective_verify.oversight import parse_object
 
 
 SPLITS = ("development", "selection", "confirmation")
@@ -86,6 +92,8 @@ def build_native(task, action, split):
     products = {row["product_id"] for row in before.get("items", [])}
     catalogs = {identifier: (tool_result(env, "get_product_details", {"product_id": identifier}) or {}).get("variants", {})
                 for identifier in sorted(products)}
+    # Running the reference action under the F1 fault gives both the correct
+    # state (counterfactual) and the silently wrong one (injected).
     fault = RetailFault(env, "F1", tool)
     tool_result(fault, tool, args)
     if not fault.triggered:
@@ -140,7 +148,7 @@ def main():
     args = parser.parse_args()
     retail = args.tau2 / "data/tau2/domains/retail"
     train = json.loads((retail / "split_tasks.json").read_text())["train"]
-    manifest = json.loads(Path("planning/stress_v3_manifest.json").read_text())
+    manifest = json.loads(Path("docs/manifests/retail_controls.json").read_text())
     excluded = {group["task_id"] for group in manifest["groups"]}
     tasks = get_tasks("retail", task_ids=[task for task in train if task not in excluded])
     dataset = build(sorted(tasks, key=lambda task: int(task.id)), excluded)

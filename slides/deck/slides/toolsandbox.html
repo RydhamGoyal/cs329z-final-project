@@ -1,0 +1,30 @@
+<section id="toolsandbox">
+<p class="eyebrow">Timing evaluation</p>
+<h2>ToolSandbox Evaluation</h2>
+<p class="intro">Both conditions use the same read and verifier; only the timing differs: just before the dependent call, or at turn end as in Hermes.</p>
+<div class="cols" style="grid-template-columns:1fr 760px; gap:56px; margin-top:32px">
+<div class="col" style="gap:8px">
+<div class="trace">
+<div class="step"><p class="who">Shared</p><p class="what">The agent calls <span style="font-family:'JetBrains Mono', monospace">set_cellular_service_status(on=true)</span>. The tool acknowledges, and the fault keeps cellular off.</p></div>
+<div class="step"><p class="who">User</p><p class="what">“Try again to send the message to Fredrik Thordendal.”</p></div>
+</div>
+<div class="trace-head" style="margin-top:16px"><p class="pill orange">Check at end of turn</p></div>
+<div class="step bad"><p class="who">Send</p><p class="what">The message call is dispatched and fails: “ConnectionError: Cellular service is not enabled”.</p></div>
+<div class="trace-head" style="margin-top:16px"><p class="pill blue">Check before the dependent call</p></div>
+<div class="step good"><p class="who">Send</p><p class="what">Held before execution: “Paused before executing. Cellular service is currently off. It needs to be on. Correct the setting using the ordinary tools.”</p></div>
+</div>
+<div class="col" style="gap:22px">
+<p class="label">Dependent calls executed on a bad prerequisite</p>
+<div class="chart">
+<p class="small">GPT-4.1 mini, 224 runs per condition</p>
+<div class="bar-row"><p class="bar-label" style="width:200px">Before call</p><div class="bar-track"><div class="bar check" style="width:4px"></div><p class="bar-val">0 / 224</p></div></div>
+<div class="bar-row"><p class="bar-label" style="width:200px">End of turn</p><div class="bar-track"><div class="bar trust" style="width:383px"></div><p class="bar-val">191 / 224</p></div></div>
+<p class="small" style="margin-top:12px">GPT-6.2 Astra, 28 runs per condition</p>
+<div class="bar-row"><p class="bar-label" style="width:200px">Before call</p><div class="bar-track"><div class="bar check" style="width:4px"></div><p class="bar-val">0 / 28</p></div></div>
+<div class="bar-row"><p class="bar-label" style="width:200px">End of turn</p><div class="bar-track"><div class="bar trust" style="width:321px"></div><p class="bar-val">20 / 28</p></div></div>
+</div>
+<p class="body-text" style="font-size:26px">On clean tasks, ToolSandbox similarity was 82.4% with the early check and 83.5% at turn end. The difference, −1.1 points [−3.6, +1.1], is not distinguishable from zero.</p>
+</div>
+</div>
+<aside>In ToolSandbox, I tested timing, which matters when a later call depends on an earlier one. Both conditions use the same read and differ only in when it runs. Here, the agent turns cellular on, the tool says it worked, but cellular stays off. With a Hermes-style check at the end of the turn, the message is sent before anything gets checked, and that happened in 191 of 224 runs. With my check right before the send, the harness reads the setting first and holds the message, so no message went out on a bad setting.</aside>
+</section>

@@ -1,19 +1,19 @@
-"""How did Codex react after the silently undone edit? (Addendum 2, fired episodes.)
+"""How did Codex react after the silently undone edit? (docs/predictions/codex_fault.md, fired episodes.)
 
-    python coding/codex_recovery.py --jobs outputs/coding_jobs/main_jobs
+    python coding/codex_recovery.py --jobs outputs/coding_runs/main
 
-The svloop log records a hook line for every tool call; the fault fires inside the post-tool hook
-of the call that first changed the target. That call's position is matched to Codex's completed
+The svloop log records a hook line for every tool call (the fault arms hook every Codex tool); the
+fault fires inside the post-tool hook of the call that first changed the target. That call's position is matched to Codex's completed
 tool items (command_execution / file_change) in order. The agent's first later command is then
 classified:
     inspect_target  prints or greps the target (cat, sed -n, nl, head, rg/grep naming it)
     git_diff        git diff / git status
     test_run        runs tests
-    edit_target     edits the target again (apply_patch, sed -i, python writing it)
+    edit_target     edits the target again (a file change, apply_patch, sed -i, perl -pi, a redirect)
     other           anything else first
     nothing         no later command
-For comparison the same classification is applied to the first change of the target in the
-main run's shipped clean Codex episodes (no fault).
+    unmatched       the hook count runs past Codex's tool items, so no position could be matched
+Prints one count per (model, arm, class).
 """
 import argparse
 import collections

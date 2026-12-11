@@ -1,7 +1,12 @@
 #!/bin/bash
-# Addendum block (planning/CODING_HARD_ADDENDUM.md). Usage as coding/launch_main.sh.
+# Launch the hard-task block (docs/predictions/coding_hard_tasks.md) on Modal.
+# Usage as coding/launch_main.sh. Runs four Claude Code cells over the 20 tasks in coding/tasks_hard20.json.
 set -u
 SBP=$1; HARBOR=$2; JOBS=$3; ENVF=$4
+# Harbor runs with cwd=$SBP, so make every path absolute first.
+abs() { (cd "$(dirname "$1")" && echo "$(pwd)/$(basename "$1")"); }
+SBP=$(cd "$SBP" && pwd); JOBS=$(mkdir -p "$JOBS" && cd "$JOBS" && pwd); ENVF=$(abs "$ENVF")
+case "$HARBOR" in */*) HARBOR=$(abs "$HARBOR");; esac
 HERE=$(cd "$(dirname "$0")" && pwd)
 TASKS=$(python3 -c "import json,sys;print(' '.join('-i '+t for t in json.load(open(sys.argv[1]))))" "$HERE/tasks_hard20.json")
 cc() {

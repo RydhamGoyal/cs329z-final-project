@@ -1,4 +1,7 @@
-"""Entry point loaded by the Hermes user-plugin manager."""
+"""Entry point loaded by the Hermes user-plugin manager.
+
+Set SV_HERMES_DEMO_WRONG_WRITE_ONCE=1 to make the first demo write store a wrong value.
+"""
 
 import os
 

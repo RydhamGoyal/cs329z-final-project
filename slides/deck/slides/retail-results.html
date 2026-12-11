@@ -1,0 +1,31 @@
+<section id="retail-results">
+<p class="eyebrow">Retail evaluation</p>
+<h2>Retail Results</h2>
+<div class="cols" style="grid-template-columns:1120px 1fr; gap:56px; margin-top:36px">
+<div class="col" style="gap:20px">
+<p class="label">Bad outcomes out of 62 runs with a silent write failure</p>
+<div class="chart">
+<div class="bar-row"><p class="bar-label">No oversight</p><div class="bar-track"><div class="bar trust" style="width:352px"></div><p class="bar-val">42</p></div></div>
+<div class="bar-row"><p class="bar-label">Auto-mode-style preflight</p><div class="bar-track"><div class="bar trust" style="width:369px"></div><p class="bar-val">44</p></div></div>
+<div class="bar-row"><p class="bar-label">Shepherd-style supervisor</p><div class="bar-track"><div class="bar trust" style="width:336px"></div><p class="bar-val">40</p></div></div>
+<div class="bar-row"><p class="bar-label">Shepherd-style, may read</p><div class="bar-track"><div class="bar trust" style="width:336px"></div><p class="bar-val">40</p></div></div>
+<div class="bar-row"><p class="bar-label">Hermes-style turn-end nudge</p><div class="bar-track"><div class="bar trust" style="width:336px"></div><p class="bar-val">40</p></div></div>
+<div class="bar-row"><p class="bar-label">Hermes-style + my state check</p><div class="bar-track"><div class="bar check" style="width:75px"></div><p class="bar-val">9</p></div></div>
+<div class="bar-row"><p class="bar-label">My check, after every write</p><div class="bar-track"><div class="bar check" style="width:59px"></div><p class="bar-val">7</p></div></div>
+<div class="bar-row"><p class="bar-label">My check, at dependencies</p><div class="bar-track"><div class="bar check" style="width:75px"></div><p class="bar-val">9</p></div></div>
+</div>
+<div class="legend" style="padding-left:330px">
+<div class="key"><div class="swatch trust"></div><p class="small">Relies on the tool’s report</p></div>
+<div class="key"><div class="swatch check"></div><p class="small">Harness reads the store</p></div>
+</div>
+</div>
+<div class="col" style="gap:24px">
+<p class="body-text" style="font-size:26px">Every condition that relied on the tool’s report ended badly in 40 to 44 of the 62 runs. In every one of those runs, the agent told the customer that a change had been made when it had not.</p>
+<p class="body-text" style="font-size:26px">The three conditions in which the harness read the store ended badly in 7 to 9 runs. Their differences are within noise, so in retail the deciding factor was whether the state was read, not exactly when.</p>
+<p class="body-text" style="font-size:26px">With GPT-6.2 Astra on 7 tasks × 2 seeds, dependency checks gave 1 of 14 bad outcomes, against 4 of 14 with no oversight.</p>
+</div>
+</div>
+<div class="spacer"></div>
+<p class="small">GPT-4.1 mini; 31 tasks × 2 seeds; every condition scored with the same corrected scorer. With a timeout fault instead, the reading conditions had 0 to 1 bad outcomes. Rerunning a condition unchanged moved clean-task reward by up to 9.7 points, so I make no claim about clean-task reward.</p>
+<aside>Across all 62 runs, every approach that relied on the tool’s report ended badly in 40 to 44 runs, while the ones where the harness read the store ended badly in only 7 to 9.</aside>
+</section>

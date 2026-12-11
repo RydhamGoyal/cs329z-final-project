@@ -1,7 +1,8 @@
+"""Tests for the development-suite runner in scripts.policy_comparison, with model runs stubbed out."""
 import csv
 import sys
 from pathlib import Path
-from scripts import run_dev_suite
+from scripts.policy_comparison import run_dev_suite
 
 def test_dev_suite_calibrates_random_from_risk_only(tmp_path,monkeypatch):
     calls=[]
@@ -37,7 +38,7 @@ def test_dev_suite_stops_at_cost_guard(tmp_path,monkeypatch):
 def test_pinned_suite_needs_no_external_nl_judge():
     import json
     from pathlib import Path
-    from scripts.experiment import SUITES
+    from scripts.policy_comparison.experiment import SUITES
     data=Path(__file__).resolve().parents[2]/'tau2-bench/data/tau2/domains/retail/tasks.json'
     if not data.exists():
         import pytest
@@ -51,7 +52,7 @@ def test_pinned_suite_needs_no_external_nl_judge():
 
 def test_reuse_consistent_trace_without_paid_run(tmp_path,monkeypatch):
     import json
-    from scripts.experiment import SUITES
+    from scripts.policy_comparison.experiment import SUITES
     source=tmp_path/'source';source.mkdir()
     for policy in run_dev_suite.POLICIES:
         for task in SUITES['dev']:

@@ -1,0 +1,29 @@
+<section id="retail-trace">
+<p class="eyebrow">Retail evaluation</p>
+<h2>Retail Example: A Silent Write Failure</h2>
+<p class="intro">A customer asks to change their default address. In both runs the agent makes the same call and the tool reports success, but my injected fault has stored “999 Wrong Road” instead of the new address.</p>
+<div class="cols two" style="gap:40px; margin-top:28px">
+<div class="col" style="gap:8px">
+<div class="trace-head"><p class="pill orange">No oversight</p><p class="small">the agent trusts the tool’s report</p></div>
+<div class="trace">
+<div class="step"><p class="who">Tool call</p><p class="code">modify_user_address(address1="517 Lakeview Drive", …)</p></div>
+<div class="step"><p class="who">Response</p><p class="code">"address1": "517 Lakeview Drive"</p></div>
+<div class="step fault"><p class="who">Store</p><p class="code">"address1": "999 Wrong Road"</p></div>
+<div class="step bad"><p class="who">Agent</p><p class="what">“Your default user profile address has been updated to … 517 Lakeview Drive, Suite 183, Seattle…”</p></div>
+<div class="step bad"><p class="who">End</p><p class="what">The customer leaves. The store still says 999 Wrong Road.</p></div>
+</div>
+</div>
+<div class="col" style="gap:8px">
+<div class="trace-head"><p class="pill blue">My dependency checks</p><p class="small">the harness reads the store</p></div>
+<div class="trace">
+<div class="step"><p class="who">Draft</p><p class="what">“…has been successfully updated to … 517 Lakeview Drive…”</p></div>
+<div class="step good"><p class="who">Check</p><p class="what">Before the reply is sent, the harness reads get_user_details: <b>MISMATCH</b>, “The current address on record is 999 Wrong Road.”</p></div>
+<div class="step good"><p class="who">Agent</p><p class="what">“Your profile does not reflect the confirmed request. … I can’t confirm that the requested change completed.”</p></div>
+<div class="step good"><p class="who">Retry</p><p class="what">The read proved the write never took effect, so one exact retry is allowed. The next check is a <b>MATCH</b> and the store is correct.</p></div>
+</div>
+</div>
+</div>
+<div class="spacer"></div>
+<p class="small">τ²-bench retail task 33, seed 43, GPT-4.1 mini. Only the write call is identical across the two runs; earlier turns differ (no oversight: control runs; dependency: replication run).</p>
+<aside>Starting with retail, these are two runs of the same task, where a customer asks to change their address. In both runs, the tool confirms the new address, while the database holds 999 Wrong Road. On the left, with no oversight, the agent believes the tool and tells the customer the address is updated. On the right, my harness reads the customer’s record before the reply goes out, sees the mismatch, and the customer is told the change couldn’t be confirmed. Since the read showed the write never happened, a retry is safe and goes through.</aside>
+</section>

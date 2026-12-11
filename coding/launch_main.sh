@@ -1,9 +1,15 @@
 #!/bin/bash
-# Launch the preregistered coding run (planning/CODING_PREREGISTRATION.md) on Modal.
+# Launch the preregistered coding run (docs/predictions/coding.md) on Modal.
 # Usage: coding/launch_main.sh <SWE-bench_Pro-os checkout> <harbor executable> <jobs dir> <env file>
-# Each job runs one arm x condition over the 40 tasks in coding/tasks_40.json.
+# Each job runs one arm x condition over the 40 tasks in coding/tasks_40.json. The arm reaches
+# the svloop hooks through SVLOOP_ARM (see tooling/sv_agents.py). The Codex fault cells start
+# from coding/rerun_missing.py instead.
 set -u
 SBP=$1; HARBOR=$2; JOBS=$3; ENVF=$4
+# Harbor runs with cwd=$SBP, so make every path absolute first.
+abs() { (cd "$(dirname "$1")" && echo "$(pwd)/$(basename "$1")"); }
+SBP=$(cd "$SBP" && pwd); JOBS=$(mkdir -p "$JOBS" && cd "$JOBS" && pwd); ENVF=$(abs "$ENVF")
+case "$HARBOR" in */*) HARBOR=$(abs "$HARBOR");; esac
 HERE=$(cd "$(dirname "$0")" && pwd)
 TASKS=$(python3 -c "import json,sys;print(' '.join('-i '+t for t in json.load(open(sys.argv[1]))))" "$HERE/tasks_40.json")
 CC_VERSION=2.1.340

@@ -1,4 +1,9 @@
-"""Run an explicitly authorized direct-OpenAI GEPA search on frozen retail cases."""
+"""Run a capped direct-OpenAI GEPA search for the intent and preflight prompts on frozen retail cases.
+
+Without --execute it only checks the splits and prints case counts; with --execute it makes billable calls:
+    python -m scripts.optimize_retail_prompts --cases outputs/gepa_cases
+    python -m scripts.optimize_retail_prompts --cases outputs/gepa_cases --execute --out <new dir> --cap 15
+"""
 
 import argparse
 from collections import Counter
@@ -11,7 +16,7 @@ from selective_verify.budget import Budget, SpendLimit, units
 from selective_verify.intent import INTENT, compare_retail
 from selective_verify.retail_controller import valid_intent
 from selective_verify.retail_evidence import ReferenceResolver
-from selective_verify.tier1 import PREFLIGHT, parse_object
+from selective_verify.oversight import PREFLIGHT, parse_object
 
 
 TASK_MODEL = "gpt-4.1-mini"
@@ -40,6 +45,8 @@ def result_for(case, text):
 
 
 def score(prediction, gold):
+    # An abstention or an over-cautious block earns partial credit; a wrong
+    # verdict or an unsafe approval earns none.
     if prediction == gold:
         return 1.0
     if prediction == "UNKNOWN":
@@ -64,6 +71,7 @@ class RecordedResponses:
             params["temperature"] = 0
         payload = json.dumps(params, sort_keys=True).encode()
         fingerprint = hashlib.sha256(payload).hexdigest()
+        # Identical requests within a run are answered from memory, not re-billed.
         if fingerprint in self.cache:
             return self.cache[fingerprint]
         price_in, price_out = RATES[model]
@@ -121,6 +129,7 @@ def request_cost(model, usage):
     short_write_rate, long_write_rate = price_in, price_in
     if model == REFLECTION_MODEL:
         short_write_rate, long_write_rate = Decimal("2.50"), Decimal("5")
+        # Sol bills prompts over 272k input tokens at the long-context rates.
         if input_tokens > 272_000:
             price_in *= 2
             cache_price *= 2

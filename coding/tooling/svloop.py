@@ -15,8 +15,8 @@ Configuration: /opt/svloop/config.json
     fault_any    with fault: the first tool call of any kind (patch, shell command, script) that
                  changes `target` is undone, not only edit-tool calls
     statecheck   record each changed file's content when a tool call finishes; if a file no longer
-                 matches before the agent acts again, tell the agent it changed on disk (Claude
-                 Code's file-change notice, ported through hooks)
+                 matches before the agent acts again, tell the agent it changed on disk (modeled
+                 on the notice Claude Code shows when one of its hooks changes a file)
     readback     after each edit tool, check that the file holds what the tool said it wrote
     stop_tests   when the agent stops with unverified edits, run the repo's existing tests
                  for the edited modules and refuse the stop if they fail
@@ -122,9 +122,6 @@ def claimed_edits(harness, payload, repo):
             out.append((path, [args.get("new_string", "")], False))
         elif name == "MultiEdit":
             out.append((path, [e.get("new_string", "") for e in args.get("edits") or []], False))
-    elif harness == "codex":
-        for path, kind, added in parse_v4a(args.get("command")):
-            out.append((rel(repo, path), added, kind == "delete"))
     elif harness == "hermes":
         if name == "write_file":
             out.append((rel(repo, args.get("path")), [args.get("content", "")], False))
@@ -304,6 +301,8 @@ def main():
             else:
                 log({"event": "edit_tests", "tests": [], "ok": None})
         if message and harness == "hermes":
+            # Hermes gets no post-tool message (see respond); the next pre-tool hook delivers it
+            # by blocking that call, or the stop hook does.
             state["pending"] = message
             message = None
     elif event == "pre_tool":

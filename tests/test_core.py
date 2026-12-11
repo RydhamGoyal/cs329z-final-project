@@ -1,3 +1,4 @@
+"""Tests for risk scores, checkpoint selection policies and address verdicts in selective_verify.core."""
 import random
 from selective_verify.core import risk, selected, verdict, save_trace
 
